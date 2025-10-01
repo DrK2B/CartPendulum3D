@@ -3,4 +3,5 @@
   <component name="Black">
     <option name="sdkName" value="InvertedPendulum" />
   </component>
+  <component name="ProjectRootManager" version="2" project-jdk-name="InvertedPendulum" project-jdk-type="Python SDK" />
 </project>
