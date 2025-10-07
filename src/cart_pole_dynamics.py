@@ -177,7 +177,7 @@ class CartPole3D:
         self.history = np.array(self.history)
         return self.history
 
-    # ToDo: Continue here (eine bewegte Simulation hinzufügen!)
+    # ToDo: Continue here (eine bewegte Simulation hinzufügen mit Steuerung über Tastatur!)
     # ---------------- visualization ----------------
 
     def visualize(self):
