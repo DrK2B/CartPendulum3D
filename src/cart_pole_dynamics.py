@@ -8,7 +8,7 @@ class CartPole3D:
     """
     Simulates the system dynamics of a 3D cart-pole system.
 
-    The equations of motion are provided in the mass-matrix form:
+    The equations of motion are provided in the mass-matrix form (derived from the Lagrangian equations):
     M(q) * q_ddot = -h(q, q_dot) +d(q_dot) +u
     with mass matrix M, nonlinear terms h, minimal coordinates q, dissipative forces d and input forces u
     """
@@ -115,20 +115,37 @@ class CartPole3D:
         q_dot = np.array([self.x_dot, self.y_dot, self.theta_dot, self.phi_dot])
         return self.D @ q_dot
 
-    # ToDo: finish this function
+    def zero_control_input(self):
+        """
+        Method which outputs no zero control input.
+        This function serves as a placeholder for the controller.
+        :return: numpy array (zero vector).
+        """
+        return np.zeros(4)
+
     def _compute_rhs(self):
         """
         Private method computing the right hand side (rhs) forces -h(q, q_dot)+d(q_dot)+u.
-        :return:
+        :return: rhs as numpy array.
         """
+        h = self._compute_h_vector()
+        d = self._compute_d_vector()
+        u = self.zero_control_input()
 
-    # ToDo: continue here with computation of q_ddot by solving linear matrix equations M(q)*q_ddot = RHS
+        return -h +d +u
+
     def _compute_q_ddot(self):
         """
         Private method computing the second time derivative of q.
         :return:
         """
+        M = self._compute_M_matrix()
+        rhs = self._compute_rhs()
 
+        # Solve the linear matrix equation M*q_ddot = rhs
+        return np.linalg.solve(M, rhs)
+
+    # ToDo: continue here
     def _dynamics(self, t, z):
         """
         Private method defining the system dynamics (1st order ODEs).
