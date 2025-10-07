@@ -6,14 +6,14 @@ from mpl_toolkits.mplot3d import Axes3D
 
 class CartPole3D:
     """
-    Simulates the system dynamics of a 3D cart-pole system.
+    Simulates the dynamics of a 3D cart-pole (spherical pendulum on a movable base).
 
     The equations of motion are provided in the mass-matrix form (derived from the Lagrangian equations):
-    M(q) * q_ddot = -h(q, q_dot) +d(q_dot) +u
+    M(q) * q_ddot = -h(q, q_dot) + d(q_dot) + u
     with mass matrix M, nonlinear terms h, minimal coordinates q, dissipative forces d and input forces u
     """
 
-    def __init__(self, m_cart=5.0, m_pend=1.0, l_pend=1.0, d_cart=0., d_pend=0.):
+    def __init__(self, m_cart=5.0, m_pend=1.0, l_pend=1.0, d_cart=0., d_pend=0., dt=0.01):
         """
         Initialises the simulation model with system parameters.
 
@@ -27,18 +27,19 @@ class CartPole3D:
         self.M = m_cart
         self.m = m_pend
         self.l = l_pend
-        self.D = np.diag((d_cart, d_cart, d_pend, d_pend))
+        self.D = np.diag((d_cart, d_cart, d_pend, d_pend))  # damping matrix
         self.g = 9.81                                       # earth acceleration [m/s^2]
 
+        # Precomputed constants
         self._m_M = self.M + self.m
         self._ml = self.m * self.l
         self._ml2 = self.m * self.l ** 2
         self._mlg = self.m * self.l * self.g
 
-        # Variables z = [q^T, q_dot^T] with q = [x, y, theta, phi]
+        # Initialize state variables (z = [q^T, q_dot^T] with q = [x, y, theta, phi])
         self.x = 0.
         self.y = 0.
-        self.theta = 0.01
+        self.theta = 0.05
         self.phi = 0.
         self.x_dot = 0.
         self.y_dot = 0.
@@ -46,22 +47,21 @@ class CartPole3D:
         self.phi_dot = 0.
 
         # Auxiliary variables for trigonometric expressions
-        self._cTh = np.cos(self.theta)
-        self._sTh = np.sin(self.theta)
-        self._cPh = np.cos(self.phi)
-        self._sPh = np.sin(self.phi)
-        self._sTh_cTh = self._sTh * self._cTh
-        self._cTh_cPh = self._cTh * self._cPh
-        self._sTh_cPh = self._sTh * self._cPh
-        self._sTh_sPh = self._sTh * self._sPh
-        self._cTh_sPh = self._cTh * self._sPh
-        self._s2Th = self._sTh ** 2
+        self._update_aux_vars()
 
-        # Attributes to store the simulation results
-        self.solution = None
-        self.results = None
+        # Simulation parameters
+        self.dt = dt
+
+        # Store simulation
+        self.history = []
+
+    # ---------------- internal computations ----------------
 
     def _update_aux_vars(self):
+        """
+        Precompute all recurring trigonometric expressions
+        :return:
+        """
         self._cTh = np.cos(self.theta)
         self._sTh = np.sin(self.theta)
         self._cPh = np.cos(self.phi)
@@ -115,66 +115,118 @@ class CartPole3D:
         q_dot = np.array([self.x_dot, self.y_dot, self.theta_dot, self.phi_dot])
         return self.D @ q_dot
 
-    def zero_control_input(self):
-        """
-        Method which outputs no zero control input.
-        This function serves as a placeholder for the controller.
-        :return: numpy array (zero vector).
-        """
-        return np.zeros(4)
-
-    def _compute_rhs(self):
-        """
-        Private method computing the right hand side (rhs) forces -h(q, q_dot)+d(q_dot)+u.
-        :return: rhs as numpy array.
-        """
-        h = self._compute_h_vector()
-        d = self._compute_d_vector()
-        u = self.zero_control_input()
-
-        return -h +d +u
-
-    def _compute_q_ddot(self):
+    def _compute_q_ddot(self, u=None):
         """
         Private method computing the second time derivative of q.
+        :param u: control input (If None, then zero vector).
         :return:
         """
         M = self._compute_M_matrix()
-        rhs = self._compute_rhs()
+        h = self._compute_h_vector()
+        d = self._compute_d_vector()
+        if u is None:
+            u = np.zeros(4)
+
+        # Compute the right-hand side of the linear matrix equation in mass matrix form
+        rhs = -h + d + u
 
         # Solve the linear matrix equation M*q_ddot = rhs
         return np.linalg.solve(M, rhs)
 
-    # ToDo: continue here
-    def _dynamics(self, t, z):
+    # ---------------- integration ----------------
+
+    def step(self, u=None):
         """
-        Private method defining the system dynamics (1st order ODEs).
-
-        :param t: Current time (passed by the solver).
-        :param z: Current state vector [x, y, theta, phi, x_dot, y_dot, theta_dot, phi_dot].
-        :return: The derivative of the state vector dz/dt.
+        Method simulating a single time step by means of the semi-implicit Euler method.
+        :param u: control input (If None, then zero vector).
+        :return:
         """
-        # Unpack the state vector into generalized coordinates and velocities
-        q = z[:4]       # Positions [x, y, theta, phi]
-        q_dot = z[4:]   # Velocities [x_dot, y_dot, theta_dot, phi_dot]
+        q_ddot = self._compute_q_ddot(u)
 
-        # ToDo: Compute M, h and d here
-        M = self._compute_mass_matrix(q(2), q(3))
-        h = np.zeros(4)
-        d = np.zeros(4)
-        u = np.zeros(4)
+        # Integrate (simple Euler)
+        self.x_dot += self.dt * q_ddot[0]
+        self.y_dot += self.dt * q_ddot[1]
+        self.theta_dot += self.dt * q_ddot[2]
+        self.phi_dot += self.dt * q_ddot[3]
 
-        # Compute the right-hand side of mass-matrix form
-        rhs = -h +d +u
+        self.x += self.dt * self.x_dot
+        self.y += self.dt * self.y_dot
+        self.theta += self.dt * self.theta_dot
+        self.phi += self.dt * self.phi_dot
 
-        # Efficiently solve the linear system M * q_ddot = RHS for q_ddot
-        try:
-            q_ddot = np.linalg.solve(M, rhs)
-        except np.linalg.LinAlgError:
-            # Catches the case where M becomes singular (a numerical issue)
-            print(f"Warning: Mass matrix is singular at t={t:.2f}. Setting acceleration to zero.")
-            q_ddot = np.zeros(4)
-
+        # Update auxiliary variables
         self._update_aux_vars()
 
-        return
+        # Save state for visualization
+        self.history.append([self.x, self.y, self.theta, self.phi])
+        return np.array([self.x, self.y, self.theta, self.phi])
+
+    def simulate(self, T=10.0, u_fun=None):
+        """
+        Simulate for time T with optional control input u_fun.
+        :param T:
+        :param u_fun:
+        :return:
+        """
+        n_steps = int(T / self.dt)
+        self.history = []
+        for k in range(n_steps):
+            t = k * self.dt
+            u = u_fun(t) if u_fun is not None else None
+            self.step(u)
+        self.history = np.array(self.history)
+        return self.history
+
+    # ToDo: Continue here (eine bewegte Simulation hinzufügen!)
+    # ---------------- visualization ----------------
+
+    def visualize(self):
+        """3D animation of the cart-pole motion."""
+        if self.history is None or len(self.history) == 0:
+            raise RuntimeError("Run simulate() first.")
+
+        X, Y, TH, PH = self.history.T
+        L = self.l
+
+        fig = plt.figure(figsize=(8, 6))
+        ax = fig.add_subplot(111, projection='3d')
+
+        # Draw static elements (axes)
+        ax.set_xlim(-2, 2)
+        ax.set_ylim(-2, 2)
+        ax.set_zlim(0, 2)
+        ax.set_xlabel('X')
+        ax.set_ylabel('Y')
+        ax.set_zlabel('Z')
+        ax.set_title("3D Cart–Pendulum Simulation")
+
+        # Plot trajectory of the pendulum tip
+        tip_x = X + L * np.sin(TH) * np.cos(PH)
+        tip_y = Y + L * np.sin(TH) * np.sin(PH)
+        tip_z = L * np.cos(TH)
+
+        ax.plot(X, Y, np.zeros_like(X), 'k--', alpha=0.5, label='Cart path')
+        ax.plot(tip_x, tip_y, tip_z, 'r-', label='Pendulum tip trajectory')
+
+        # Draw the final configuration
+        ax.plot([X[-1], tip_x[-1]], [Y[-1], tip_y[-1]], [0, tip_z[-1]], 'b-', linewidth=3)
+        ax.scatter(tip_x[-1], tip_y[-1], tip_z[-1], color='r', s=50)
+        ax.legend()
+        plt.show()
+
+
+# ---------------- example usage ----------------
+if __name__ == "__main__":
+    # Create model
+    sim = CartPole3D(m_cart=5.0, m_pend=1.0, l_pend=1.0, d_cart=0.1, d_pend=0.05, dt=0.01)
+
+    # Define simple control: small push in x for 1 s
+    def u_fun(t):
+        Fx = 5.0 if t < 1.0 else 0.0
+        Fy = 0.0
+        tau_th = 0.0
+        tau_ph = 0.0
+        return np.array([Fx, Fy, tau_th, tau_ph])
+
+    sim.simulate(T=10.0, u_fun=u_fun)
+    sim.visualize()
