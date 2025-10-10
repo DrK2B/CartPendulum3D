@@ -1,6 +1,6 @@
 import numpy as np
-from scipy.integrate import solve_ivp
 import matplotlib.pyplot as plt
+from matplotlib.animation import FuncAnimation
 from mpl_toolkits.mplot3d import Axes3D
 
 
@@ -40,7 +40,7 @@ class CartPole3D:
         self.x = 0.
         self.y = 0.
         self.theta = 0.05
-        self.phi = 0.
+        self.phi = -1.2
         self.x_dot = 0.
         self.y_dot = 0.
         self.theta_dot = 0.
@@ -102,7 +102,7 @@ class CartPole3D:
         h = np.zeros(4)
         h[0] = self._ml * (-self._sTh_cPh * redExpr2 - 2 * self._cTh_sPh * redExpr0)
         h[1] = self._ml * (-self._sTh_sPh * redExpr2 + 2 * self._cTh_cPh * redExpr0)
-        h[2] = -self._ml2 * self._sTh_cTh * redExpr1 + self._mlg * self._sTh
+        h[2] = -self._ml2 * self._sTh_cTh * redExpr1 - self._mlg * self._sTh
         h[3] = 2 * self._ml2 * self._sTh_cTh * redExpr0
 
         return h
@@ -181,7 +181,10 @@ class CartPole3D:
     # ---------------- visualization ----------------
 
     def visualize(self):
-        """3D animation of the cart-pole motion."""
+        """
+        3D animation of the cart-pole motion.
+        :return:
+        """
         if self.history is None or len(self.history) == 0:
             raise RuntimeError("Run simulate() first.")
 
@@ -214,11 +217,108 @@ class CartPole3D:
         ax.legend()
         plt.show()
 
+    # ---------- animation ----------
+    def animate(self, speed=1.0, cart_size=0.2):
+        """
+        3D animation with visible cart.
+        :param speed:
+        :param cart_size:
+        :return:
+        """
+        if len(self.history) == 0:
+            raise RuntimeError("Run simulate() first.")
+
+        X, Y, TH, PH = self.history.T
+        L = self.l
+        tip_x = X + L * np.sin(TH) * np.cos(PH)
+        tip_y = Y + L * np.sin(TH) * np.sin(PH)
+        tip_z = L * np.cos(TH)
+
+        fig = plt.figure(figsize=(8, 6))
+        ax = fig.add_subplot(111, projection='3d')
+        ax.set_xlim(-2, 2)
+        ax.set_ylim(-2, 2)
+        ax.set_zlim(0, 2)
+        ax.set_xlabel('X');
+        ax.set_ylabel('Y');
+        ax.set_zlabel('Z')
+        ax.set_title("3D Cart–Pendulum Simulation with Cart")
+
+        # Pendulum rod & tip
+        pend_line, = ax.plot([], [], [], 'r-', lw=2)
+        tip_point, = ax.plot([], [], [], 'ro', markersize=6)
+        # Cart box (drawn as a cube)
+        cart_box = [ax.plot([], [], [], 'k-', lw=2)[0] for _ in range(12)]
+
+        # Ground path
+        path_line, = ax.plot([], [], [], 'k--', alpha=0.4)
+
+        # Cube edges relative to cart center
+        cs = cart_size / 2
+        cube_edges = [
+            [[-cs, -cs, 0], [cs, -cs, 0]],
+            [[cs, -cs, 0], [cs, cs, 0]],
+            [[cs, cs, 0], [-cs, cs, 0]],
+            [[-cs, cs, 0], [-cs, -cs, 0]],
+            [[-cs, -cs, 0], [-cs, -cs, cs]],
+            [[cs, -cs, 0], [cs, -cs, cs]],
+            [[cs, cs, 0], [cs, cs, cs]],
+            [[-cs, cs, 0], [-cs, cs, cs]],
+            [[-cs, -cs, cs], [cs, -cs, cs]],
+            [[cs, -cs, cs], [cs, cs, cs]],
+            [[cs, cs, cs], [-cs, cs, cs]],
+            [[-cs, cs, cs], [-cs, -cs, cs]],
+        ]
+
+        def init():
+            for line in cart_box:
+                line.set_data([], [])
+                line.set_3d_properties([])
+            pend_line.set_data([], [])
+            pend_line.set_3d_properties([])
+            tip_point.set_data([], [])
+            tip_point.set_3d_properties([])
+            path_line.set_data([], [])
+            path_line.set_3d_properties([])
+            return cart_box + [pend_line, tip_point, path_line]
+
+        def update(i):
+            # Cart position
+            cx, cy = X[i], Y[i]
+            cz = 0
+
+            # Update cube (cart)
+            for line, e in zip(cart_box, cube_edges):
+                p1 = np.array(e[0]) + np.array([cx, cy, cz])
+                p2 = np.array(e[1]) + np.array([cx, cy, cz])
+                line.set_data([p1[0], p2[0]], [p1[1], p2[1]])
+                line.set_3d_properties([p1[2], p2[2]])
+
+            # Update pendulum
+            pend_line.set_data([cx, tip_x[i]], [cy, tip_y[i]])
+            pend_line.set_3d_properties([cz, tip_z[i]])
+
+            tip_point.set_data([tip_x[i]], [tip_y[i]])
+            tip_point.set_3d_properties([tip_z[i]])
+
+            # Ground path
+            path_line.set_data(X[:i], Y[:i])
+            path_line.set_3d_properties(np.zeros(i))
+
+            return cart_box + [pend_line, tip_point, path_line]
+
+        ani = FuncAnimation(fig, update, frames=len(X),
+                            init_func=init, interval=self.dt * 1000 / speed,
+                            blit=True)
+        # ani.save("cartpole3d.mp4", fps=30)
+
+        plt.show()
+        return ani
 
 # ---------------- example usage ----------------
 if __name__ == "__main__":
     # Create model
-    sim = CartPole3D(m_cart=5.0, m_pend=1.0, l_pend=1.0, d_cart=0.1, d_pend=0.05, dt=0.01)
+    sim = CartPole3D(m_cart=5.0, m_pend=1.0, l_pend=1.0, d_cart=0.01, d_pend=0.01, dt=0.01)
 
     # Define simple control: small push in x for 1 s
     def u_fun(t):
@@ -228,5 +328,7 @@ if __name__ == "__main__":
         tau_ph = 0.0
         return np.array([Fx, Fy, tau_th, tau_ph])
 
-    sim.simulate(T=10.0, u_fun=u_fun)
-    sim.visualize()
+    # res = sim.simulate(T=10.0, u_fun=u_fun)
+    res = sim.simulate(T=10.0)
+    #print(res.shape)
+    sim.animate(speed=1.)
