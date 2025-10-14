@@ -13,7 +13,7 @@ class CartPole3D:
     with mass matrix M, nonlinear terms h, minimal coordinates q, dissipative forces d and input forces u
     """
 
-    def __init__(self, m_cart=5.0, m_pend=1.0, l_pend=1.0, d_cart=0., d_pend=0., dt=0.01):
+    def __init__(self, init_state, m_cart=5.0, m_pend=1.0, l_pend=1.0, d_cart=0.5, d_pend=0.01, dt=0.01):
         """
         Initialises the simulation model with system parameters.
 
@@ -130,8 +130,24 @@ class CartPole3D:
         # Compute the right-hand side of the linear matrix equation in mass matrix form
         rhs = -h + d + u
 
-        # Solve the linear matrix equation M*q_ddot = rhs
-        return np.linalg.solve(M, rhs)
+        # Solve the linear matrix equation M*q_ddot = rhs directly if possible otherwise by means of regularization or
+        # least squares computation
+        try:
+            return np.linalg.solve(M, rhs)
+        except np.linalg.LinAlgError:
+            pass
+
+        # condition-based path (near pole: sin^2(theta) ~ 0)
+        if self._s2Th < 1e-10:      # ToDo: investigate threshold value
+            M_regularized = M.copy()
+            M_regularized[3, 3] += 1e-8 * self._ml2  # targeted, dimensionally consistent reg # ToDo: investigate substitute value
+            try:
+                return np.linalg.solve(M_regularized, rhs)
+            except np.linalg.LinAlgError:
+                pass
+
+        # robust fallback by means of least-squares/pseudo-inverse approach
+        return np.linalg.lstsq(M, rhs, rcond=1e-12)[0]      # ToDo: check what this line does (incl. rcond)
 
     # ---------------- integration ----------------
 
@@ -143,7 +159,7 @@ class CartPole3D:
         """
         q_ddot = self._compute_q_ddot(u)
 
-        # Integrate (simple Euler)
+        # Integrate (Euler method)
         self.x_dot += self.dt * q_ddot[0]
         self.y_dot += self.dt * q_ddot[1]
         self.theta_dot += self.dt * q_ddot[2]
@@ -317,8 +333,19 @@ class CartPole3D:
 
 # ---------------- example usage ----------------
 if __name__ == "__main__":
+
+    # Define initial system state
+    init_state = [0.,           # x position
+                  0.,           # y position
+                  0.01,         # theta angle
+                  -1.57,        # phi angle
+                  0.,           # x_dot velocity
+                  0.,           # y_dot velocity
+                  0.,           # theta_dot velocity
+                  0.]           # phi_dot velocity
+
     # Create model
-    sim = CartPole3D(m_cart=5.0, m_pend=1.0, l_pend=1.0, d_cart=0.01, d_pend=0.01, dt=0.01)
+    sim = CartPole3D(init_state, m_cart=5.0, m_pend=1.0, l_pend=1.0, d_cart=0.01, d_pend=0.01, dt=0.01)
 
     # Define simple control: small push in x for 1 s
     def u_fun(t):
@@ -330,5 +357,6 @@ if __name__ == "__main__":
 
     # res = sim.simulate(T=10.0, u_fun=u_fun)
     res = sim.simulate(T=10.0)
+    # sim.visualize()
     #print(res.shape)
     sim.animate(speed=1.)
