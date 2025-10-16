@@ -4,9 +4,9 @@ from matplotlib.animation import FuncAnimation
 from mpl_toolkits.mplot3d import Axes3D
 
 
-class CartPole3D:
+class CartPendulum3D:
     """
-    Models the system dynamics of a 3D cart-pole (spherical pendulum on a movable base).
+    Models the system dynamics of a 3D cart-pendulum (spherical pendulum on a movable base).
 
     The equations of motion are provided in the mass-matrix form (derived from the Lagrangian equations):
     M(q) * q_ddot = -h(q, q_dot) + d(q_dot) + u
@@ -147,6 +147,7 @@ class CartPole3D:
             print("Least squares was used to compute q_ddot!")
             return np.linalg.lstsq(M, rhs, rcond=1e-12)[0]
 
+    # ToDo: add state space constraint such that pendulum cannot swing below its bearing point
     def dynamics(self, z, u):
         """
         Computes the time derivative z_dot = f(z, u) for the given full system state z^T = [q^T, q_dot^T].
@@ -175,10 +176,10 @@ class CartPole3D:
 
 class Simulator:
     """
-    Simulates the dynamics of a given system
+    Simulates the dynamics of a given system.
     """
 
-    def __init__(self, model, dt=0.01, t_sim=10):
+    def __init__(self, model, dt=0.01, t_sim=10.):
         """
         Constructor for the simulator.
 
@@ -193,8 +194,6 @@ class Simulator:
 
         # simulated state trajectory
         self.history = []
-
-    # ---------------- integration ----------------
 
     def step_euler_si(self, u=None):
         """
@@ -234,7 +233,7 @@ class Simulator:
         """
 
         # Construct current state vector
-        z = np.array([self.model.model.x, self.model.y, self.model.theta, self.model.phi,
+        z = np.array([self.model.x, self.model.y, self.model.theta, self.model.phi,
                       self.model.x_dot, self.model.y_dot, self.model.theta_dot, self.model.phi_dot])
 
         if method == "RK4":
@@ -257,40 +256,50 @@ class Simulator:
         self.history.append(z_new)
         return z_new
 
-    def simulate(self, dt=0.01, t_sim=10.0, u_fun=None):
+    def simulate(self, u_fun=None):
         """
         Simulate system dynamics with optional control input u_fun.
-        :param dt: simulation time step
-        :param t_sim: total simulation time
+
         :param u_fun: control function
+
         :return: trajectory of minimal coordinates q
         """
 
         # Clear the simulation history
         self.history = []
 
-        n_steps = int(t_sim / dt)
+        n_steps = int(self.t_sim / self.dt)
         for k in range(n_steps):
-            t = k * dt
+            t = k * self.dt
             # print("time {}".format(t))
             u = u_fun(t) if u_fun is not None else None
-            self.step(u, self.dt)
+            self.step(u)
         self.history = np.array(self.history)
         return self.history
 
-    # ToDo: Continue here (eine bewegte Simulation hinzufügen mit Steuerung über Tastatur!)
-    # ---------------- visualization ----------------
-
-    def visualize(self):
+    def plot_trajectory(self):
         """
-        3D animation of the cart-pole motion.
+        Plots the system state trajectory.
+
         :return:
         """
-        if self.history is None or len(self.history) == 0:
+        if len(self.history) == 0:
             raise RuntimeError("Run simulate() first.")
 
-        X, Y, TH, PH = self.history.T
-        L = self.L
+        # ToDo
+        pass
+
+    def plot_paths(self):
+        """
+        Plots the 3D path of the cart and the pendulum tip.
+
+        :return:
+        """
+        if len(self.history) == 0:
+            raise RuntimeError("Run simulate() first.")
+
+        X, Y, TH, PH, _, _, _, _ = self.history.T
+        L = self.model.L
 
         fig = plt.figure(figsize=(8, 6))
         ax = fig.add_subplot(111, projection='3d')
@@ -299,18 +308,19 @@ class Simulator:
         ax.set_xlim(-2, 2)
         ax.set_ylim(-2, 2)
         ax.set_zlim(0, 2)
-        ax.set_xlabel('X')
-        ax.set_ylabel('Y')
-        ax.set_zlabel('Z')
-        ax.set_title("3D Cart–Pendulum Simulation")
+        ax.set_xlabel('X in m')
+        ax.set_ylabel('Y in m')
+        ax.set_zlabel('Z in m')
+        ax.set_title("3D Cart–Pendulum Path")
 
-        # Plot trajectory of the pendulum tip
+        # Compute pendulum tip path
         tip_x = X + L * np.sin(TH) * np.cos(PH)
         tip_y = Y + L * np.sin(TH) * np.sin(PH)
         tip_z = L * np.cos(TH)
 
+        # Plot cart path and pendulum tip path
         ax.plot(X, Y, np.zeros_like(X), 'k--', alpha=0.5, label='Cart path')
-        ax.plot(tip_x, tip_y, tip_z, 'r-', label='Pendulum tip trajectory')
+        ax.plot(tip_x, tip_y, tip_z, 'r-', label='Pendulum tip path')
 
         # Draw the final configuration
         ax.plot([X[-1], tip_x[-1]], [Y[-1], tip_y[-1]], [0, tip_z[-1]], 'b-', linewidth=3)
@@ -318,19 +328,24 @@ class Simulator:
         ax.legend()
         plt.show()
 
-    # ---------- animation ----------
-    def animate(self, speed=1.0, cart_size=0.2):
+    # ToDo: Animation mit Steuerung über Tastatur implementieren (optional)
+    # ToDo: Cart als farblich ausgefüllte Box darstellen
+    def animate(self, speed=1.5, cart_size=0.4):
         """
-        3D animation with visible cart.
-        :param speed:
-        :param cart_size:
-        :return:
+        Animates the system dynamics of the model.
+
+        :param speed: animation speed (default value of 1.5 for approx. normal speed)
+        :param cart_size: edge length of the cube-shaped cart
+
+        :return: the animation
         """
         if len(self.history) == 0:
             raise RuntimeError("Run simulate() first.")
 
         X, Y, TH, PH, _, _, _, _ = self.history.T
-        L = self.L
+        L = self.model.L
+
+        # Compute pendulum tip path
         tip_x = X + L * np.sin(TH) * np.cos(PH)
         tip_y = Y + L * np.sin(TH) * np.sin(PH)
         tip_z = L * np.cos(TH)
@@ -340,10 +355,10 @@ class Simulator:
         ax.set_xlim(-2, 2)
         ax.set_ylim(-2, 2)
         ax.set_zlim(0, 2)
-        ax.set_xlabel('X');
-        ax.set_ylabel('Y');
-        ax.set_zlabel('Z')
-        ax.set_title("3D Cart–Pendulum Simulation with Cart")
+        ax.set_xlabel('X in m');
+        ax.set_ylabel('Y in m');
+        ax.set_zlabel('Z in m')
+        ax.set_title("3D Cart–Pendulum Simulation")
 
         # Pendulum rod & tip
         pend_line, = ax.plot([], [], [], 'r-', lw=2)
@@ -357,21 +372,26 @@ class Simulator:
         # Cube edges relative to cart center
         cs = cart_size / 2
         cube_edges = [
+            [[-cs, -cs, -cs], [cs, -cs, -cs]],
+            [[cs, -cs, -cs], [cs, cs, -cs]],
+            [[cs, cs, -cs], [-cs, cs, -cs]],
+            [[-cs, cs, -cs], [-cs, -cs, -cs]],
+            [[-cs, -cs, -cs], [-cs, -cs, 0]],
+            [[cs, -cs, -cs], [cs, -cs, 0]],
+            [[cs, cs, -cs], [cs, cs, 0]],
+            [[-cs, cs, -cs], [-cs, cs, 0]],
             [[-cs, -cs, 0], [cs, -cs, 0]],
             [[cs, -cs, 0], [cs, cs, 0]],
             [[cs, cs, 0], [-cs, cs, 0]],
             [[-cs, cs, 0], [-cs, -cs, 0]],
-            [[-cs, -cs, 0], [-cs, -cs, cs]],
-            [[cs, -cs, 0], [cs, -cs, cs]],
-            [[cs, cs, 0], [cs, cs, cs]],
-            [[-cs, cs, 0], [-cs, cs, cs]],
-            [[-cs, -cs, cs], [cs, -cs, cs]],
-            [[cs, -cs, cs], [cs, cs, cs]],
-            [[cs, cs, cs], [-cs, cs, cs]],
-            [[-cs, cs, cs], [-cs, -cs, cs]],
         ]
 
         def init():
+            """
+            Initializes the animation frame.
+
+            :return: Initial frame
+            """
             for line in cart_box:
                 line.set_data([], [])
                 line.set_3d_properties([])
@@ -384,6 +404,13 @@ class Simulator:
             return cart_box + [pend_line, tip_point, path_line]
 
         def update(i):
+            """
+            Updates the animation frame.
+
+            :param i: time step index
+
+            :return: Updated frame
+            """
             # Cart position
             cx, cy = X[i], Y[i]
             cz = 0
@@ -409,39 +436,51 @@ class Simulator:
             return cart_box + [pend_line, tip_point, path_line]
 
         ani = FuncAnimation(fig, update, frames=len(X),
-                            init_func=init, interval=self.dt * 1000 / speed,
+                            init_func=init, interval=1000*self.dt/speed,
                             blit=True)
-        # ani.save("cartpole3d.mp4", fps=30)
+        # ani.save("cartpendulum3d.mp4", fps=30)
 
         plt.show()
         return ani
+
+
+def dummy_controller(t, y=None):
+    """
+    A simple control law for testing purposes.
+    Exerts a small push in x direction for 1 s.
+
+    :param t: time
+    :param y: measurement
+
+    :return: controller output
+    """
+    Fx = 5.0 if t < 1.0 else 0.0
+    Fy = 0.0
+    tau_th = 0.0
+    tau_ph = 0.0
+
+    return np.array([Fx, Fy, tau_th, tau_ph])
 
 # ---------------- example usage ----------------
 if __name__ == "__main__":
 
     # Define initial system state
-    initial_state = [0.,           # x position
-                  0.,           # y position
-                  0.1,         # theta angle
-                  -np.pi/2,        # phi angle
-                  0.,           # x_dot velocity
-                  0.,           # y_dot velocity
-                  0.,           # theta_dot velocity
-                  0.]           # phi_dot velocity
+    z0 = [0.,           # x position
+          0.,           # y position
+          0.1,          # theta angle
+          -np.pi / 2,   # phi angle
+          0.,           # x_dot velocity
+          0.,           # y_dot velocity
+          0.,           # theta_dot velocity
+          0.]           # phi_dot velocity
 
-    # Create model
-    sim = CartPole3D(initial_state)
+    # Create model and simulator
+    model = CartPendulum3D(z0)
+    sim = Simulator(model, dt=0.01, t_sim=10.0)
 
-    # Define simple control: small push in x for 1 s
-    def dummy_controller(t):
-        Fx = 5.0 if t < 1.0 else 0.0
-        Fy = 0.0
-        tau_th = 0.0
-        tau_ph = 0.0
-        return np.array([Fx, Fy, tau_th, tau_ph])
+    # sim.simulate(T=10.0, u_fun=dummy_controller)
+    sim.simulate()
 
-    # res = sim.simulate(T=10.0, u_fun=dummy_controller)
-    res = sim.simulate(dt=0.01, t_sim=10.0)
-    # sim.visualize()
-    #print(res.shape)
-    sim.animate(speed=1.)
+    # sim.plot_paths()
+
+    sim.animate()
