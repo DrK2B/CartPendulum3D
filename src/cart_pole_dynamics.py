@@ -6,19 +6,19 @@ from mpl_toolkits.mplot3d import Axes3D
 
 class CartPole3D:
     """
-    Simulates the dynamics of a 3D cart-pole (spherical pendulum on a movable base).
+    Models the system dynamics of a 3D cart-pole (spherical pendulum on a movable base).
 
     The equations of motion are provided in the mass-matrix form (derived from the Lagrangian equations):
     M(q) * q_ddot = -h(q, q_dot) + d(q_dot) + u
     with mass matrix M, nonlinear terms h, minimal coordinates q, dissipative forces d and input forces u.
-    The minimal coordinates are defined as q = [x, y, theta, phi].
+    The minimal coordinates are defined as q^T = [x, y, theta, phi].
     """
 
-    def __init__(self, init_state, m_cart=5.0, m_pend=1.0, l_pend=1.0, d_cart=0.1, d_pend=0.05, dt=0.01):
+    def __init__(self, init_state, m_cart=5.0, m_pend=1.0, l_pend=1.0, d_cart=0.1, d_pend=0.05):
         """
         Initialises the simulation model with system parameters.
 
-        :param init_state: Initial system state [x0, y0, theta0, phi0, xdot0, ydot0, thetadot0, phidot0].
+        :param init_state: Initial system state z0^T = [x0, y0, theta0, phi0, xdot0, ydot0, thetadot0, phidot0].
         :param m_cart: Mass of the cart [kg].
         :param m_pend: Mass of the pendulum [kg].
         :param l_pend: Length of the pendulum rod [m].
@@ -38,7 +38,7 @@ class CartPole3D:
         self._MpL2 = self.M_p * self.L ** 2
         self._MpLG = self.M_p * self.L * self.G
 
-        # Initialize state variables (z = [q^T, q_dot^T] with q = [x, y, theta, phi])
+        # Initialize state variables (z^T = [q^T, q_dot^T] with q^T = [x, y, theta, phi])
         self.x = init_state[0]
         self.y = init_state[1]
         self.theta = init_state[2]
@@ -49,20 +49,13 @@ class CartPole3D:
         self.phi_dot = init_state[7]
 
         # Auxiliary variables for trigonometric expressions
-        self._update_aux_vars()
+        self.update_aux_vars()
 
-        # Simulation parameters
-        self.dt = dt
-
-        # Store simulation
-        self.history = []
-
-    # ---------------- internal computations ----------------
-
-    def _update_aux_vars(self):
+    def update_aux_vars(self):
         """
         Precompute all recurring trigonometric expressions
-        :return:
+
+        :return: /
         """
         self._cTh = np.cos(self.theta)
         self._sTh = np.sin(self.theta)
@@ -79,6 +72,7 @@ class CartPole3D:
     def _compute_mass_matrix(self):
         """
         Private method computing the mass matrix M(q).
+
         :return: M(q) as numpy array.
         """
         # compute redundant expressions
@@ -95,6 +89,7 @@ class CartPole3D:
     def _compute_h_vector(self):
         """
         Private method computing the nonlinear and gravitational terms h(q, q_dot).
+
         :return: h(q, q_dot) as numpy array.
         """
         # compute redundant expressions
@@ -113,17 +108,20 @@ class CartPole3D:
     def _compute_d_vector(self):
         """
         Private method computing the dissipative forces d(q_dot) as a result of viscous damping.
+
         :return: d(q_dot) as numpy array.
         """
         q_dot = np.array([self.x_dot, self.y_dot, self.theta_dot, self.phi_dot])
         return self.D @ q_dot
 
-    def _compute_q_ddot(self, u=None, gl_threshold=1e-6, reg_strength=1e-5):
+    def compute_q_ddot(self, u=None, gl_threshold=1e-6, reg_strength=1e-5):
         """
         Private method computing the second time derivative of q.
+
         :param u: control input (If None, then zero vector).
         :param gl_threshold: numerical threshold to detect gimbal lock (sin(theta)≈0).
         :param reg_strength: Scaling factor defining the magnitude of the regularization in case of gimbal lock.
+
         :return:
         """
         M = self._compute_mass_matrix()
@@ -136,7 +134,7 @@ class CartPole3D:
         rhs = -h + d + u
 
         # Check for impending gimbal lock
-        if self._s2Th < gl_threshold:
+        if self._s2Th < gl_threshold:# ToDo: also check for
             M = M.copy()
             # Add small regularization to avoid singular mass matrix
             M[3, 3] += reg_strength * self._MpL2
@@ -149,28 +147,52 @@ class CartPole3D:
             print("Least squares was used to compute q_ddot!")
             return np.linalg.lstsq(M, rhs, rcond=1e-12)[0]
 
-    def _dynamics(self, z, u):
+    def dynamics(self, z, u):
         """
-        Computes the time derivative z_dot = f(z, u) for the given full system state z = [q, q_dot].
+        Computes the time derivative z_dot = f(z, u) for the given full system state z^T = [q^T, q_dot^T].
+
         :param z: full state vector
         :param u: control input vector
+
         :return: z_dot = f(z, u)
         """
         x, y, theta, phi, x_dot, y_dot, theta_dot, phi_dot = z
 
-        # Assign temporary state for internal computations
+        # Assign given state for internal computations
         self.x, self.y, self.theta, self.phi = x, y, theta, phi
         self.x_dot, self.y_dot, self.theta_dot, self.phi_dot = x_dot, y_dot, theta_dot, phi_dot
 
-        # Update auxiliary variables for current state
-        self._update_aux_vars()
+        # Update auxiliary variables for given state
+        self.update_aux_vars()
 
         # Compute accelerations q_ddot
-        q_ddot = self._compute_q_ddot(u)
+        q_ddot = self.compute_q_ddot(u)
 
         # Return z_dot
         return np.array([x_dot, y_dot, theta_dot, phi_dot,
                          q_ddot[0], q_ddot[1], q_ddot[2], q_ddot[3]])
+
+
+class Simulator:
+    """
+    Simulates the dynamics of a given system
+    """
+
+    def __init__(self, model, dt=0.01, t_sim=10):
+        """
+        Constructor for the simulator.
+
+        :param model: a system dynamics model.
+        :param dt: time step size
+        :param t_sim: total simulation time
+        """
+
+        self.model = model
+        self.dt = dt
+        self.t_sim = t_sim
+
+        # simulated state trajectory
+        self.history = []
 
     # ---------------- integration ----------------
 
@@ -179,80 +201,80 @@ class CartPole3D:
         Method simulating a single time step by means of the semi-implicit Euler method.
         (Is not reliable since Euler method can lead to unstable simulation results!)
         :param u: control input (If None, then zero vector).
-        :return: updated minimal coordinates q
+        :return: new system state after one time step.
         """
-        q_ddot = self._compute_q_ddot(u)
+        self.model.update_aux_vars()
+
+        q_ddot = self.model.compute_q_ddot(u)
 
         # Integrate (Euler method)
-        self.x_dot += self.dt * q_ddot[0]
-        self.y_dot += self.dt * q_ddot[1]
-        self.theta_dot += self.dt * q_ddot[2]
-        self.phi_dot += self.dt * q_ddot[3]
+        self.model.x_dot += self.dt * q_ddot[0]
+        self.model.y_dot += self.dt * q_ddot[1]
+        self.model.theta_dot += self.dt * q_ddot[2]
+        self.model.phi_dot += self.dt * q_ddot[3]
 
-        self.x += self.dt * self.x_dot
-        self.y += self.dt * self.y_dot
-        self.theta += self.dt * self.theta_dot
-        self.phi += self.dt * self.phi_dot
+        self.model.x += self.dt * self.model.x_dot
+        self.model.y += self.dt * self.model.y_dot
+        self.model.theta += self.dt * self.model.theta_dot
+        self.model.phi += self.dt * self.model.phi_dot
 
-        # Update auxiliary variables
-        self._update_aux_vars()
-
-        # Save state
-        self.history.append([self.x, self.y, self.theta, self.phi])
-        return np.array([self.x, self.y, self.theta, self.phi])
+        # Save new state
+        z_new = np.array([self.model.x, self.model.y, self.model.theta, self.model.phi,
+                          self.model.x_dot, self.model.y_dot, self.model.theta_dot, self.model.phi_dot])
+        self.history.append(z_new)
+        return z_new
 
     def step(self, u=None, method="RK4"):
         """
-        Performs a single time step simulation by means of the RK4 method.
-        (Provides higher accuracy and better stability than the Euler method.)
+        Performs a single time step simulation.
+        (RK4 provides higher accuracy and better stability at a higher computational cost than the Euler method.)
         :param u: external control input (If None, then zero vector).
-        :param method: integration method to use (default: "RK4", alternative: "Euler")
-        :return: updated minimal coordinates q
+        :param method: integration method to use (default: "RK4", alternatives: "Euler")
+        :return: updated minimal coordinates q^T = [x, y , theta, phi]
         """
 
         # Construct current state vector
-        z = np.array([self.x, self.y, self.theta, self.phi,
-                      self.x_dot, self.y_dot, self.theta_dot, self.phi_dot])
+        z = np.array([self.model.model.x, self.model.y, self.model.theta, self.model.phi,
+                      self.model.x_dot, self.model.y_dot, self.model.theta_dot, self.model.phi_dot])
 
         if method == "RK4":
             # Runge–Kutta 4 integration
-            k1 = self._dynamics(z, u)
-            k2 = self._dynamics(z + 0.5 * self.dt * k1, u)
-            k3 = self._dynamics(z + 0.5 * self.dt * k2, u)
-            k4 = self._dynamics(z + self.dt * k3, u)
+            k1 = self.model.dynamics(z, u)
+            k2 = self.model.dynamics(z + 0.5 * self.dt * k1, u)
+            k3 = self.model.dynamics(z + 0.5 * self.dt * k2, u)
+            k4 = self.model.dynamics(z + self.dt * k3, u)
 
             z_new = z + (self.dt / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
 
         elif method == "Euler":
             # Euler integration
-            z_new = z + self.dt * self._dynamics(z, u)
+            z_new = z + self.dt * self.model.dynamics(z, u)
 
         else:
             raise NotImplementedError("Method '{}' not recognized!".format(method))
 
-        # Update internal state
-        self.x, self.y, self.theta, self.phi, self.x_dot, self.y_dot, self.theta_dot, self.phi_dot = z_new
-
-        # Update auxiliary variables
-        self._update_aux_vars()
-
         # Save state
-        self.history.append([self.x, self.y, self.theta, self.phi])
-        return np.array([self.x, self.y, self.theta, self.phi])
+        self.history.append(z_new)
+        return z_new
 
-    def simulate(self, T=10.0, u_fun=None):
+    def simulate(self, dt=0.01, t_sim=10.0, u_fun=None):
         """
-        Simulate for time T with optional control input u_fun.
-        :param T: total simulation time
+        Simulate system dynamics with optional control input u_fun.
+        :param dt: simulation time step
+        :param t_sim: total simulation time
         :param u_fun: control function
         :return: trajectory of minimal coordinates q
         """
-        n_steps = int(T / self.dt)
+
+        # Clear the simulation history
         self.history = []
+
+        n_steps = int(t_sim / dt)
         for k in range(n_steps):
-            t = k * self.dt
+            t = k * dt
+            # print("time {}".format(t))
             u = u_fun(t) if u_fun is not None else None
-            self.step(u)
+            self.step(u, self.dt)
         self.history = np.array(self.history)
         return self.history
 
@@ -307,7 +329,7 @@ class CartPole3D:
         if len(self.history) == 0:
             raise RuntimeError("Run simulate() first.")
 
-        X, Y, TH, PH = self.history.T
+        X, Y, TH, PH, _, _, _, _ = self.history.T
         L = self.L
         tip_x = X + L * np.sin(TH) * np.cos(PH)
         tip_y = Y + L * np.sin(TH) * np.sin(PH)
@@ -400,26 +422,26 @@ if __name__ == "__main__":
     # Define initial system state
     initial_state = [0.,           # x position
                   0.,           # y position
-                  np.pi-0.1,         # theta angle
-                  -1.57,        # phi angle
+                  0.1,         # theta angle
+                  -np.pi/2,        # phi angle
                   0.,           # x_dot velocity
                   0.,           # y_dot velocity
                   0.,           # theta_dot velocity
                   0.]           # phi_dot velocity
 
     # Create model
-    sim = CartPole3D(initial_state, dt=0.01)
+    sim = CartPole3D(initial_state)
 
     # Define simple control: small push in x for 1 s
-    def u_fun(t):
+    def dummy_controller(t):
         Fx = 5.0 if t < 1.0 else 0.0
         Fy = 0.0
         tau_th = 0.0
         tau_ph = 0.0
         return np.array([Fx, Fy, tau_th, tau_ph])
 
-    # res = sim.simulate(T=10.0, u_fun=u_fun)
-    res = sim.simulate(T=10.0)
+    # res = sim.simulate(T=10.0, u_fun=dummy_controller)
+    res = sim.simulate(dt=0.01, t_sim=10.0)
     # sim.visualize()
     #print(res.shape)
-    sim.animate(speed=10.)
+    sim.animate(speed=1.)
