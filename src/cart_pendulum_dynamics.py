@@ -9,7 +9,7 @@ class CartPendulum3D:
     Models the system dynamics of a 3D cart-pendulum (spherical pendulum on a movable base).
 
     The equations of motion are provided in the mass-matrix form (derived from the Lagrangian equations):
-    M(q) * q_ddot = -h(q, q_dot) + d(q_dot) + u
+    M(q) * q_ddot = -h(q, q_dot) - d(q_dot) + u
     with mass matrix M, nonlinear terms h, minimal coordinates q, dissipative forces d and input forces u.
     The minimal coordinates are defined as q^T = [x, y, theta, phi].
     """
@@ -39,16 +39,17 @@ class CartPendulum3D:
         self._MpLG = self.M_p * self.L * self.G
 
         # Initialize state variables (z^T = [q^T, q_dot^T] with q^T = [x, y, theta, phi])
-        self.x = init_state[0]
-        self.y = init_state[1]
-        self.theta = init_state[2]
-        self.phi = init_state[3]
-        self.x_dot = init_state[4]
-        self.y_dot = init_state[5]
-        self.theta_dot = init_state[6]
-        self.phi_dot = init_state[7]
+        self.set_state(init_state)
 
-        # Auxiliary variables for trigonometric expressions
+    def set_state(self, z):
+        """
+        Sets the system state and updates the auxiliary variables accordingly.
+
+        :param z: full state vector
+
+        :return:
+        """
+        self.x, self.y, self.theta, self.phi, self.x_dot, self.y_dot, self.theta_dot, self.phi_dot = z
         self.update_aux_vars()
 
     def update_aux_vars(self):
@@ -67,6 +68,7 @@ class CartPendulum3D:
         self._sTh_sPh = self._sTh * self._sPh
         self._cTh_sPh = self._cTh * self._sPh
         self._s2Th = self._sTh ** 2
+
         return
 
     def _compute_mass_matrix(self):
@@ -114,7 +116,7 @@ class CartPendulum3D:
         q_dot = np.array([self.x_dot, self.y_dot, self.theta_dot, self.phi_dot])
         return self.D @ q_dot
 
-    def compute_q_ddot(self, u=None, gl_threshold=1e-6, reg_strength=1e-5):
+    def compute_q_ddot(self, u=None, gl_threshold=1e-6, reg_strength=1e-6):
         """
         Private method computing the second time derivative of q.
 
@@ -131,10 +133,10 @@ class CartPendulum3D:
             u = np.zeros(4)
 
         # Compute the right-hand side of the linear matrix equation in mass matrix form
-        rhs = -h + d + u
+        rhs = -h - d + u
 
         # Check for impending gimbal lock
-        if self._s2Th < gl_threshold:# ToDo: also check for
+        if self._s2Th < gl_threshold:
             M = M.copy()
             # Add small regularization to avoid singular mass matrix
             M[3, 3] += reg_strength * self._MpL2
@@ -160,11 +162,7 @@ class CartPendulum3D:
         x, y, theta, phi, x_dot, y_dot, theta_dot, phi_dot = z
 
         # Assign given state for internal computations
-        self.x, self.y, self.theta, self.phi = x, y, theta, phi
-        self.x_dot, self.y_dot, self.theta_dot, self.phi_dot = x_dot, y_dot, theta_dot, phi_dot
-
-        # Update auxiliary variables for given state
-        self.update_aux_vars()
+        self.set_state(z)
 
         # Compute accelerations q_ddot
         q_ddot = self.compute_q_ddot(u)
@@ -252,6 +250,9 @@ class Simulator:
         else:
             raise NotImplementedError("Method '{}' not recognized!".format(method))
 
+        # Assign new state for internal computations
+        self.model.set_state(z_new)
+
         # Save state
         self.history.append(z_new)
         return z_new
@@ -274,6 +275,7 @@ class Simulator:
             # print("time {}".format(t))
             u = u_fun(t) if u_fun is not None else None
             self.step(u)
+
         self.history = np.array(self.history)
         return self.history
 
@@ -386,6 +388,7 @@ class Simulator:
             [[-cs, cs, 0], [-cs, -cs, 0]],
         ]
 
+
         def init():
             """
             Initializes the animation frame.
@@ -478,8 +481,8 @@ if __name__ == "__main__":
     model = CartPendulum3D(z0)
     sim = Simulator(model, dt=0.01, t_sim=10.0)
 
-    # sim.simulate(T=10.0, u_fun=dummy_controller)
-    sim.simulate()
+    sim.simulate(u_fun=dummy_controller)
+    # sim.simulate()
 
     # sim.plot_paths()
 
