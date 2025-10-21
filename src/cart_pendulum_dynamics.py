@@ -9,7 +9,7 @@ class CartPendulum3D:
     Models the system dynamics of a 3D cart-pendulum (spherical pendulum on a movable base).
 
     The equations of motion are provided in the mass-matrix form (derived from the Lagrangian equations):
-    M(q) * q_ddot = -h(q, q_dot) - d(q_dot) + u
+    M(q) * q_ddot = h(q, q_dot) + (- d(q_dot) + u) / (m_p * L)
     with mass matrix M, nonlinear terms h, minimal coordinates q, dissipative forces d and input forces u.
     The minimal coordinates are defined as q^T = [x, y, theta, phi].
     """
@@ -35,8 +35,7 @@ class CartPendulum3D:
         # Precomputed constants
         self._M = self.M_c + self.M_p
         self._MpL = self.M_p * self.L
-        self._MpL2 = self.M_p * self.L ** 2
-        self._MpLG = self.M_p * self.L * self.G
+        self._M_invMpL = self._M / self._MpL
 
         # Initialize state variables (z^T = [q^T, q_dot^T] with q^T = [x, y, theta, phi])
         self.set_state(init_state)
@@ -78,15 +77,12 @@ class CartPendulum3D:
         :return: M(q) as numpy array.
         """
         # compute redundant expressions
-        red_expr_20 = self._MpL * self._cTh_cPh
-        red_expr_30 = -self._MpL * self._sTh_sPh
-        red_expr_21 = self._MpL * self._cTh_sPh
-        red_expr_31 = self._MpL * self._sTh_cPh
+        red_expr = -self._sTh_sPh
 
-        return np.array([[self._M, 0., red_expr_20, red_expr_30],
-                         [0., self._M, red_expr_21, red_expr_31],
-                         [red_expr_20, red_expr_21, self._MpL2, 0.],
-                         [red_expr_30, red_expr_31, 0., self._MpL2 * self._s2Th]])
+        return np.array([[self._M_invMpL, 0., self._cTh_cPh, red_expr],
+                         [0., self._M_invMpL, self._cTh_sPh, self._sTh_cPh],
+                         [self._cTh_cPh, self._cTh_sPh, self.L, 0.],
+                         [red_expr, self._sTh_cPh, 0., self.L * self._s2Th]])
 
     def _compute_h_vector(self):
         """
@@ -95,17 +91,18 @@ class CartPendulum3D:
         :return: h(q, q_dot) as numpy array.
         """
         # compute redundant expressions
+        if not np.isnan(self.theta_dot):
+            print("theta_dot = {}".format(self.theta_dot))
+        if not np.isnan(self.phi_dot):
+            print("phi_dot = {}".format(self.phi_dot))
         red_expr_0 = self.theta_dot * self.phi_dot
         red_expr_1 = self.phi_dot ** 2
         red_expr_2 = red_expr_1 + self.theta_dot ** 2
 
-        h = np.zeros(4)
-        h[0] = self._MpL * (-self._sTh_cPh * red_expr_2 - 2 * self._cTh_sPh * red_expr_0)
-        h[1] = self._MpL * (-self._sTh_sPh * red_expr_2 + 2 * self._cTh_cPh * red_expr_0)
-        h[2] = -self._MpL2 * self._sTh_cTh * red_expr_1 - self._MpLG * self._sTh
-        h[3] = 2 * self._MpL2 * self._sTh_cTh * red_expr_0
-
-        return h
+        return np.array([self._sTh_cPh * red_expr_2 + 2. * self._cTh_sPh * red_expr_0,
+                         self._sTh_sPh * red_expr_2 - 2. * self._cTh_cPh * red_expr_0,
+                         self.L * self._sTh_cTh * red_expr_1 + self.G * self._sTh,
+                         -2. * self.L * self._sTh_cTh * red_expr_0])
 
     def _compute_d_vector(self):
         """
@@ -133,13 +130,13 @@ class CartPendulum3D:
             u = np.zeros(4)
 
         # Compute the right-hand side of the linear matrix equation in mass matrix form
-        rhs = -h - d + u
+        rhs = h + (- d + u) / self._MpL
 
         # Check for impending gimbal lock
         if self._s2Th < gl_threshold:
             M = M.copy()
             # Add small regularization to avoid singular mass matrix
-            M[3, 3] += reg_strength * self._MpL2
+            M[3, 3] += reg_strength * self.L
 
         # Try to solve the linear matrix equation M*q_ddot = rhs directly if possible...
         try:
