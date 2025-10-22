@@ -14,7 +14,7 @@ class CartPendulum3D:
     The minimal coordinates are defined as q^T = [x, y, theta, phi].
     """
 
-    def __init__(self, init_state, m_cart=5.0, m_pend=1.0, l_pend=1.0, d_cart=0.1, d_pend=0.05):
+    def __init__(self, init_state, m_cart=5.0, m_pend=1.0, l_pend=1.0, d_cart=0.0, d_pend=0.0):
         """
         Initialises the simulation model with system parameters.
 
@@ -91,10 +91,10 @@ class CartPendulum3D:
         :return: h(q, q_dot) as numpy array.
         """
         # compute redundant expressions
-        if not np.isnan(self.theta_dot):
-            print("theta_dot = {}".format(self.theta_dot))
-        if not np.isnan(self.phi_dot):
-            print("phi_dot = {}".format(self.phi_dot))
+        # if not np.isnan(self.theta_dot):
+        #     print("theta_dot = {}".format(self.theta_dot))
+        # if not np.isnan(self.phi_dot):
+        #     print("phi_dot = {}".format(self.phi_dot))
         red_expr_0 = self.theta_dot * self.phi_dot
         red_expr_1 = self.phi_dot ** 2
         red_expr_2 = red_expr_1 + self.theta_dot ** 2
@@ -113,7 +113,7 @@ class CartPendulum3D:
         q_dot = np.array([self.x_dot, self.y_dot, self.theta_dot, self.phi_dot])
         return self.D @ q_dot
 
-    def compute_q_ddot(self, u=None, gl_threshold=1e-6, reg_strength=1e-6):
+    def compute_q_ddot(self, u=None, gl_threshold=1e-6, reg_strength=1e-5):
         """
         Private method computing the second time derivative of q.
 
@@ -130,11 +130,10 @@ class CartPendulum3D:
             u = np.zeros(4)
 
         # Compute the right-hand side of the linear matrix equation in mass matrix form
-        rhs = h + (- d + u) / self._MpL
+        rhs = h + (-d + u) / self._MpL
 
         # Check for impending gimbal lock
         if self._s2Th < gl_threshold:
-            M = M.copy()
             # Add small regularization to avoid singular mass matrix
             M[3, 3] += reg_strength * self.L
 
@@ -163,6 +162,7 @@ class CartPendulum3D:
 
         # Compute accelerations q_ddot
         q_ddot = self.compute_q_ddot(u)
+        # print("q_ddot = {}".format(q_ddot))
 
         # Return z_dot
         return np.array([x_dot, y_dot, theta_dot, phi_dot,
@@ -174,7 +174,7 @@ class Simulator:
     Simulates the dynamics of a given system.
     """
 
-    def __init__(self, model, dt=0.01, t_sim=10.):
+    def __init__(self, model, dt=0.005, t_sim=10.):
         """
         Constructor for the simulator.
 
@@ -184,7 +184,7 @@ class Simulator:
         """
 
         self.model = model
-        self.dt = dt
+        self.dt = dt        # if too large, numerical simulation might become unstable!
         self.t_sim = t_sim
 
         # simulated state trajectory
@@ -328,8 +328,7 @@ class Simulator:
         plt.show()
 
     # ToDo: Animation mit Steuerung über Tastatur implementieren (optional)
-    # ToDo: Cart als farblich ausgefüllte Box darstellen
-    def animate(self, speed=1.5, cart_size=0.4):
+    def animate(self, speed=1.5, cart_size=0.5):
         """
         Animates the system dynamics of the model.
 
@@ -351,13 +350,23 @@ class Simulator:
 
         fig = plt.figure(figsize=(8, 6))
         ax = fig.add_subplot(111, projection='3d')
-        ax.set_xlim(-2, 2)
-        ax.set_ylim(-2, 2)
-        ax.set_zlim(0, 2)
+        ax.set_xlim(-3, 3)
+        ax.set_ylim(-3, 3)
+        ax.set_zlim(-cart_size, 6.-cart_size)
         ax.set_xlabel('X in m');
         ax.set_ylabel('Y in m');
         ax.set_zlabel('Z in m')
         ax.set_title("3D Cart–Pendulum Simulation")
+
+        # Ground plane
+        x_plane = np.linspace(ax.get_xlim()[0], ax.get_xlim()[1], 2)
+        y_plane = np.linspace(ax.get_ylim()[0], ax.get_ylim()[1], 2)
+        X_plane, Y_plane = np.meshgrid(x_plane, y_plane)
+        Z_plane = np.full_like(X_plane, -cart_size)
+        ax.plot_surface(X_plane, Y_plane, Z_plane, color='lightgray', alpha=0.7, rstride=1, cstride=1)
+
+        # Time display
+        time_text = ax.text2D(0.8, 0.005, '', transform=ax.transAxes)
 
         # Pendulum rod & tip
         pend_line, = ax.plot([], [], [], 'r-', lw=2)
@@ -366,7 +375,7 @@ class Simulator:
         cart_box = [ax.plot([], [], [], 'k-', lw=2)[0] for _ in range(12)]
 
         # Ground path
-        path_line, = ax.plot([], [], [], 'k--', alpha=0.4)
+        path_line, = ax.plot([], [], [], 'b-', alpha=0.6, lw=1.5) # Changed to blue solid line
 
         # Cube edges relative to cart center
         cs = cart_size / 2
@@ -375,16 +384,15 @@ class Simulator:
             [[cs, -cs, -cs], [cs, cs, -cs]],
             [[cs, cs, -cs], [-cs, cs, -cs]],
             [[-cs, cs, -cs], [-cs, -cs, -cs]],
-            [[-cs, -cs, -cs], [-cs, -cs, 0]],
-            [[cs, -cs, -cs], [cs, -cs, 0]],
-            [[cs, cs, -cs], [cs, cs, 0]],
-            [[-cs, cs, -cs], [-cs, cs, 0]],
-            [[-cs, -cs, 0], [cs, -cs, 0]],
-            [[cs, -cs, 0], [cs, cs, 0]],
-            [[cs, cs, 0], [-cs, cs, 0]],
-            [[-cs, cs, 0], [-cs, -cs, 0]],
+            [[-cs, -cs, -cs], [-cs, -cs, cs]],
+            [[cs, -cs, -cs], [cs, -cs, cs]],
+            [[cs, cs, -cs], [cs, cs, cs]],
+            [[-cs, cs, -cs], [-cs, cs, cs]],
+            [[-cs, -cs, cs], [cs, -cs, cs]],
+            [[cs, -cs, cs], [cs, cs, cs]],
+            [[cs, cs, cs], [-cs, cs, cs]],
+            [[-cs, cs, cs], [-cs, -cs, cs]],
         ]
-
 
         def init():
             """
@@ -401,7 +409,8 @@ class Simulator:
             tip_point.set_3d_properties([])
             path_line.set_data([], [])
             path_line.set_3d_properties([])
-            return cart_box + [pend_line, tip_point, path_line]
+            time_text.set_text('')
+            return cart_box + [pend_line, tip_point, path_line, time_text]
 
         def update(i):
             """
@@ -413,7 +422,7 @@ class Simulator:
             """
             # Cart position
             cx, cy = X[i], Y[i]
-            cz = 0
+            cz = -cs
 
             # Update cube (cart)
             for line, e in zip(cart_box, cube_edges):
@@ -424,16 +433,20 @@ class Simulator:
 
             # Update pendulum
             pend_line.set_data([cx, tip_x[i]], [cy, tip_y[i]])
-            pend_line.set_3d_properties([cz, tip_z[i]])
+            pend_line.set_3d_properties([0, tip_z[i]])
 
             tip_point.set_data([tip_x[i]], [tip_y[i]])
             tip_point.set_3d_properties([tip_z[i]])
 
             # Ground path
             path_line.set_data(X[:i], Y[:i])
-            path_line.set_3d_properties(np.zeros(i))
+            path_line.set_3d_properties(np.full(i, -cart_size))
 
-            return cart_box + [pend_line, tip_point, path_line]
+            # Update time display
+            t = i * self.dt
+            time_text.set_text(f'Time: {t:.2f}s')
+
+            return cart_box + [pend_line, tip_point, path_line, time_text]
 
         ani = FuncAnimation(fig, update, frames=len(X),
                             init_func=init, interval=1000*self.dt/speed,
@@ -467,7 +480,7 @@ if __name__ == "__main__":
     # Define initial system state
     z0 = [0.,           # x position
           0.,           # y position
-          0.1,          # theta angle
+          0.01,          # theta angle
           -np.pi / 2,   # phi angle
           0.,           # x_dot velocity
           0.,           # y_dot velocity
@@ -476,11 +489,11 @@ if __name__ == "__main__":
 
     # Create model and simulator
     model = CartPendulum3D(z0)
-    sim = Simulator(model, dt=0.01, t_sim=10.0)
+    sim = Simulator(model, dt=0.005, t_sim=15.0)
 
-    sim.simulate(u_fun=dummy_controller)
-    # sim.simulate()
+    # sim.simulate(u_fun=dummy_controller)
+    sim.simulate()
 
     # sim.plot_paths()
 
-    sim.animate()
+    sim.animate(speed=20)
