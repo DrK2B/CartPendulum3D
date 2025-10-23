@@ -223,7 +223,8 @@ class Simulator:
         Performs a single time step simulation.
         (RK4 provides higher accuracy and better stability at a higher computational cost than the Euler method.)
         :param u: external control input (If None, then zero vector).
-        :param method: integration method to use (default: "RK4", alternatives: "Euler")
+        :param method: integration method to use. RK4, Euler, semi-implicit Euler (Euler-SI) and
+        semi-implicit RK4 (RK4-SI) are available.
         :return: updated minimal coordinates q^T = [x, y , theta, phi]
         """
 
@@ -231,7 +232,7 @@ class Simulator:
         z = np.array([self.model.x, self.model.y, self.model.theta, self.model.phi,
                       self.model.x_dot, self.model.y_dot, self.model.theta_dot, self.model.phi_dot])
 
-        if method == "RK4":
+        if method == "RK4" or method == "RK4-SI":
             # Runge–Kutta 4 integration
             k1 = self.model.dynamics(z, u)
             k2 = self.model.dynamics(z + 0.5 * self.dt * k1, u)
@@ -240,9 +241,22 @@ class Simulator:
 
             z_new = z + (self.dt / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
 
+            if method == "RK4-SI":
+                # semi-implicit update of q with updated (new) q_dot
+                z_new[:4] = z[:4] + self.dt * z_new[4:]
+
         elif method == "Euler":
             # Euler integration
             z_new = z + self.dt * self.model.dynamics(z, u)
+
+        elif method == "Euler-SI":
+            # Semi-implicit Euler integration
+            z_dot = self.model.dynamics(z, u)
+            q_ddot = z_dot[4:]
+            q_dot = z[4:] + self.dt * q_ddot
+            q = z[:4] + self.dt * q_dot
+
+            z_new = np.concatenate((q, q_dot))
 
         else:
             raise NotImplementedError("Method '{}' not recognized!".format(method))
@@ -254,11 +268,13 @@ class Simulator:
         self.history.append(z_new)
         return z_new
 
-    def simulate(self, u_fun=None):
+    def simulate(self, u_fun=None, method="RK4"):
         """
         Simulate system dynamics with optional control input u_fun.
 
         :param u_fun: control function
+        :param method: integration method to use. RK4, Euler, semi-implicit Euler (Euler-SI) and
+        semi-implicit RK4 (RK4-SI) are available.
 
         :return: trajectory of minimal coordinates q
         """
@@ -271,7 +287,7 @@ class Simulator:
             t = k * self.dt
             # print("time {}".format(t))
             u = u_fun(t) if u_fun is not None else None
-            self.step(u)
+            self.step(u, method)
 
         self.history = np.array(self.history)
         return self.history
@@ -375,7 +391,7 @@ class Simulator:
         cart_box = [ax.plot([], [], [], 'k-', lw=2)[0] for _ in range(12)]
 
         # Ground path
-        path_line, = ax.plot([], [], [], 'b-', alpha=0.6, lw=1.5) # Changed to blue solid line
+        path_line, = ax.plot([], [], [], 'b--', alpha=0.6, lw=1.5) # Changed to blue solid line
 
         # Cube edges relative to cart center
         cs = cart_size / 2
@@ -491,9 +507,9 @@ if __name__ == "__main__":
     model = CartPendulum3D(z0)
     sim = Simulator(model, dt=0.005, t_sim=15.0)
 
-    # sim.simulate(u_fun=dummy_controller)
-    sim.simulate()
+    # sim.simulate(u_fun=dummy_controller, method="RK4")
+    sim.simulate(method="RK4-SI")
 
     # sim.plot_paths()
 
-    sim.animate(speed=20)
+    sim.animate(speed=10)
