@@ -1,7 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
-from mpl_toolkits.mplot3d import Axes3D
 
 
 class CartPendulum3D:
@@ -14,7 +13,7 @@ class CartPendulum3D:
     The minimal coordinates are defined as q^T = [x, y, theta, phi].
     """
 
-    def __init__(self, init_state, m_cart=5.0, m_pend=1.0, l_pend=1.0, d_cart=0.0, d_pend=0.0):
+    def __init__(self, init_state, m_cart=5.0, m_pend=1.0, l_pend=1.0, d_cart=0.01, d_pend=0.01):
         """
         Initialises the simulation model with system parameters.
 
@@ -50,6 +49,15 @@ class CartPendulum3D:
         """
         self.x, self.y, self.theta, self.phi, self.x_dot, self.y_dot, self.theta_dot, self.phi_dot = z
         self.update_aux_vars()
+
+    def get_state(self):
+        """
+        Returns the system state z
+
+        :return: numpy array containing the system state
+        """
+        return np.array([self.x, self.y, self.theta, self.phi,
+                      self.x_dot, self.y_dot, self.theta_dot, self.phi_dot])
 
     def update_aux_vars(self):
         """
@@ -124,6 +132,7 @@ class CartPendulum3D:
         :return:
         """
         M = self._compute_mass_matrix()
+        # print("Kondition von M = {}".format(np.linalg.cond(M)))
         h = self._compute_h_vector()
         d = self._compute_d_vector()
         if u is None:
@@ -145,7 +154,6 @@ class CartPendulum3D:
             print("Least squares was used to compute q_ddot!")
             return np.linalg.lstsq(M, rhs, rcond=1e-12)[0]
 
-    # ToDo: add state space constraint such that pendulum cannot swing below its bearing point
     def dynamics(self, z, u):
         """
         Computes the time derivative z_dot = f(z, u) for the given full system state z^T = [q^T, q_dot^T].
@@ -162,7 +170,8 @@ class CartPendulum3D:
 
         # Compute accelerations q_ddot
         q_ddot = self.compute_q_ddot(u)
-        # print("q_ddot = {}".format(q_ddot))
+        # if not np.any(np.isnan(q_ddot)):
+        #     print("q_ddot = {}".format(q_ddot))
 
         # Return z_dot
         return np.array([x_dot, y_dot, theta_dot, phi_dot,
@@ -190,47 +199,18 @@ class Simulator:
         # simulated state trajectory
         self.history = []
 
-    def step_euler_si(self, u=None):
-        """
-        Method simulating a single time step by means of the semi-implicit Euler method.
-        (Is not reliable since Euler method can lead to unstable simulation results!)
-        :param u: control input (If None, then zero vector).
-        :return: new system state after one time step.
-        """
-        self.model.update_aux_vars()
-
-        q_ddot = self.model.compute_q_ddot(u)
-
-        # Integrate (Euler method)
-        self.model.x_dot += self.dt * q_ddot[0]
-        self.model.y_dot += self.dt * q_ddot[1]
-        self.model.theta_dot += self.dt * q_ddot[2]
-        self.model.phi_dot += self.dt * q_ddot[3]
-
-        self.model.x += self.dt * self.model.x_dot
-        self.model.y += self.dt * self.model.y_dot
-        self.model.theta += self.dt * self.model.theta_dot
-        self.model.phi += self.dt * self.model.phi_dot
-
-        # Save new state
-        z_new = np.array([self.model.x, self.model.y, self.model.theta, self.model.phi,
-                          self.model.x_dot, self.model.y_dot, self.model.theta_dot, self.model.phi_dot])
-        self.history.append(z_new)
-        return z_new
-
     def step(self, u=None, method="RK4"):
         """
         Performs a single time step simulation.
         (RK4 provides higher accuracy and better stability at a higher computational cost than the Euler method.)
         :param u: external control input (If None, then zero vector).
-        :param method: integration method to use. RK4, Euler, semi-implicit Euler (Euler-SI) and
-        semi-implicit RK4 (RK4-SI) are available.
+        :param method: integration method to use. RK4, Euler, semi-implicit Euler (Euler-SI),
+        semi-implicit RK4 (RK4-SI) and implicit Euler (ImplEuler or ImplEuler-NR) are available.
         :return: updated minimal coordinates q^T = [x, y , theta, phi]
         """
 
         # Construct current state vector
-        z = np.array([self.model.x, self.model.y, self.model.theta, self.model.phi,
-                      self.model.x_dot, self.model.y_dot, self.model.theta_dot, self.model.phi_dot])
+        z = self.model.get_state()
 
         if method == "RK4" or method == "RK4-SI":
             # Runge–Kutta 4 integration
@@ -239,24 +219,85 @@ class Simulator:
             k3 = self.model.dynamics(z + 0.5 * self.dt * k2, u)
             k4 = self.model.dynamics(z + self.dt * k3, u)
 
-            z_new = z + (self.dt / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
+            z_new = z + self.dt * (k1 + 2*k2 + 2*k3 + k4) / 6.0
 
             if method == "RK4-SI":
-                # semi-implicit update of q with updated (new) q_dot
+                # Semi-implicit update of q with updated (new) q_dot
                 z_new[:4] = z[:4] + self.dt * z_new[4:]
 
-        elif method == "Euler":
+        elif method == "Euler" or method == "Euler-SI":
             # Euler integration
             z_new = z + self.dt * self.model.dynamics(z, u)
 
-        elif method == "Euler-SI":
-            # Semi-implicit Euler integration
-            z_dot = self.model.dynamics(z, u)
-            q_ddot = z_dot[4:]
-            q_dot = z[4:] + self.dt * q_ddot
-            q = z[:4] + self.dt * q_dot
+            if method == "Euler-SI":
+                # Semi-implicit update of q with updated (new) q_dot
+                z_new[:4] = z[:4] + self.dt * z_new[4:]
 
-            z_new = np.concatenate((q, q_dot))
+        elif method == "ImplEuler":
+            # Implicit Euler integration
+            z_new = z.copy()
+
+            # hyperparameters
+            max_iter = 20
+            tol = 1e-6
+
+            for _ in range(max_iter):
+                # Evaluate dynamics z_dot = f(z,u) at current guess z_new for new system state
+                f_val = self.model.dynamics(z_new, u)
+
+                # Implicit Euler update: z_{k+1} = z_k + dt * f(z_k{k+1})
+                z_next = z + self.dt * f_val
+
+                # Check convergence
+                if np.linalg.norm(z_next - z_new) < tol:
+                    z_new = z_next
+                    print("convergence of implicit Euler method achieved")
+                    break
+
+                # Update
+                z_new = z_next
+
+        # ToDo: check the implementation of the Newton-Raphson-based implicit Euler integration
+        # ToDo: investigate numerical damping which is observable in animation
+        elif method == "ImplEuler-NR":
+            # Implicit Euler via Newton-Raphson on the residual
+            # r(z_next) = z_next - (z + dt * f(z_next)) = 0
+
+            def residual(z_candidate):
+                f_val = self.model.dynamics(z_candidate, u)
+                return z_candidate - (z + self.dt * f_val)
+
+            def jacobian_fd(z_candidate, delta=1e-6):
+                # finite-difference Jacobian of residual wrt z_candidate
+                n = z_candidate.size
+                J = np.zeros((n, n))
+                r0 = residual(z_candidate)
+                for j in range(n):
+                    z_pert = z_candidate.copy()
+                    z_pert[j] += delta
+                    rj = residual(z_pert)
+                    J[:, j] = (rj - r0) / delta
+                return J
+
+            # initial guess: do one semi-implicit Euler step as predictor
+            z_guess = z.copy()
+            for it in range(5):  # up to 5 Newton iterations
+                r = residual(z_guess)
+                norm_r = np.linalg.norm(r)
+
+                if norm_r < 1e-6:
+                    break
+
+                J = jacobian_fd(z_guess)
+                try:
+                    delta = np.linalg.solve(J, -r)
+                except np.linalg.LinAlgError:
+                    delta = np.linalg.lstsq(J, -r, rcond=1e-12)[0]
+
+                # damped Newton update to improve robustness
+                z_guess = z_guess + 0.5 * delta
+
+            z_new = z_guess
 
         else:
             raise NotImplementedError("Method '{}' not recognized!".format(method))
@@ -273,8 +314,8 @@ class Simulator:
         Simulate system dynamics with optional control input u_fun.
 
         :param u_fun: control function
-        :param method: integration method to use. RK4, Euler, semi-implicit Euler (Euler-SI) and
-        semi-implicit RK4 (RK4-SI) are available.
+        :param method: integration method to use. RK4, Euler, semi-implicit Euler (Euler-SI),
+        semi-implicit RK4 (RK4-SI) and implicit Euler (ImplEuler or ImplEuler-NR) are available.
 
         :return: trajectory of minimal coordinates q
         """
@@ -292,6 +333,7 @@ class Simulator:
         self.history = np.array(self.history)
         return self.history
 
+    # ToDo
     def plot_trajectory(self):
         """
         Plots the system state trajectory.
@@ -300,8 +342,6 @@ class Simulator:
         """
         if len(self.history) == 0:
             raise RuntimeError("Run simulate() first.")
-
-        # ToDo
         pass
 
     def plot_paths(self):
@@ -343,7 +383,6 @@ class Simulator:
         ax.legend()
         plt.show()
 
-    # ToDo: Animation mit Steuerung über Tastatur implementieren (optional)
     def animate(self, speed=1.5, cart_size=0.5):
         """
         Animates the system dynamics of the model.
@@ -483,7 +522,7 @@ def dummy_controller(t, y=None):
 
     :return: controller output
     """
-    Fx = 5.0 if t < 1.0 else 0.0
+    Fx = -5.0 if t < 1.0 else 0.0
     Fy = 0.0
     tau_th = 0.0
     tau_ph = 0.0
@@ -496,8 +535,8 @@ if __name__ == "__main__":
     # Define initial system state
     z0 = [0.,           # x position
           0.,           # y position
-          0.01,          # theta angle
-          -np.pi / 2,   # phi angle
+          0.1,          # theta angle
+          np.pi/2.,   # phi angle
           0.,           # x_dot velocity
           0.,           # y_dot velocity
           0.,           # theta_dot velocity
@@ -505,11 +544,14 @@ if __name__ == "__main__":
 
     # Create model and simulator
     model = CartPendulum3D(z0)
-    sim = Simulator(model, dt=0.005, t_sim=15.0)
+    sim = Simulator(model, dt=0.01, t_sim=20.0)
 
-    # sim.simulate(u_fun=dummy_controller, method="RK4")
-    sim.simulate(method="RK4-SI")
+    # Simulate system dynamics of the cart-pendulum model
+    # sim.simulate(u_fun=dummy_controller, method="ImplEuler-NR")
+    sim.simulate(method="ImplEuler-NR")
 
+    # Plot movement paths
     # sim.plot_paths()
 
-    sim.animate(speed=10)
+    # Animate system dynamics
+    sim.animate(speed=50)
