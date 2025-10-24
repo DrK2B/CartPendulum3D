@@ -257,7 +257,7 @@ class Simulator:
                 # Update
                 z_new = z_next
 
-        # ToDo: check the implementation of the Newton-Raphson-based implicit Euler integration
+        # ToDo: check the implementation of Newton-Raphson-based implicit Euler integration
         # ToDo: investigate numerical damping which is observable in animation
         elif method == "ImplEuler-NR":
             # Implicit Euler via Newton-Raphson on the residual
