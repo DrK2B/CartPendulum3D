@@ -13,7 +13,7 @@ class CartPendulum3D:
     The minimal coordinates are defined as q^T = [x, y, theta, phi].
     """
 
-    def __init__(self, init_state, m_cart=5.0, m_pend=1.0, l_pend=1.0, d_cart=0.01, d_pend=0.01):
+    def __init__(self, init_state, m_cart=5.0, m_pend=1.0, l_pend=1.0, d_cart=0.0, d_pend=0.0):
         """
         Initialises the simulation model with system parameters.
 
@@ -199,14 +199,83 @@ class Simulator:
         # simulated state trajectory
         self.history = []
 
-    def step(self, u=None, method="RK4"):
+    def _residual(self, z_candidate, z_curr, u):
+        """
+        Computes the residual r(z_candidate) = z_candidate - (z_curr + dt * f(z_candidate, u)) .
+        Used for the Newton-Raphson method in the implicit Euler integration z_next = z_curr + dt * f(z_next) .
+
+        :param z_candidate: candidate for next state vector
+        :param z_curr: current state vector
+        :param u: external control input.
+
+        :return: residual r(z_candidate)
+        """
+        # Evaluate f(z_candidate, u)
+        f_val = self.model.dynamics(z_candidate, u)
+
+        return z_candidate - (z_curr + self.dt * f_val)
+
+    def _jacobian_fd(self, z_candidate, z_curr, u, delta=1e-6, fd_type="central"):
+        """
+        Approximates Jacobian of residual r(z_candidate) = z_candidate - (z_curr + dt * f(z_candidate, u)) = 0
+        by means of finite differences.
+        Used for the Newton-Raphson method in the implicit Euler integration z_next = z_curr + dt * f(z_next) .
+
+        :param z_candidate: candidate for next state vector
+        :param z_curr: current state vector
+        :param u: external control input.
+        :param delta: finite difference step size
+        :param fd_type: type of finite differences, either central (more accurate), forward or backward (less expensive)
+
+        :return: approximated Jacobian of residual r(z_candidate)
+        """
+        n = z_candidate.size
+        J = np.zeros((n, n))
+
+        if fd_type == "central":
+            # Central difference: J[:,i] ≈ ( r(z+delta*e_i) - r(z-delta*e_i) ) / (2*delta)
+            for j in range(n):
+                z_fwd = z_candidate.copy()
+                z_bwd = z_candidate.copy()
+                z_fwd[j] += delta
+                z_bwd[j] -= delta
+                r_fwd = self._residual(z_fwd, z_curr, u)
+                r_bwd = self._residual(z_bwd, z_curr, u)
+                J[:, j] = (r_fwd - r_bwd) / (2.*delta)
+
+        elif fd_type == "forward":
+            # Forward difference: J[:,i] ≈ ( r(z+delta*e_i) - r(z) ) / delta
+            r = self._residual(z_candidate, z_curr, u)
+            for j in range(n):
+                z_fwd = z_candidate.copy()
+                z_fwd[j] += delta
+                r_fwd = self._residual(z_fwd, z_curr, u)
+                J[:, j] = (r_fwd - r) / delta
+
+        elif fd_type == "backward":
+            # Backward difference: J[:,i] ≈ ( r(z) - r(z-delta*e_i) ) / delta
+            r = self._residual(z_candidate, z_curr, u)
+            for j in range(n):
+                z_bwd = z_candidate.copy()
+                z_bwd[j] -= delta
+                r_bwd = self._residual(z_bwd, z_curr, u)
+                J[:, j] = (r - r_bwd) / delta
+
+        else:
+            raise ValueError("Unknown finite difference type '{}'!".format(fd_type))
+
+        return J
+
+    def step(self, u, method="ImplEuler"):
         """
         Performs a single time step simulation.
-        (RK4 provides higher accuracy and better stability at a higher computational cost than the Euler method.)
-        :param u: external control input (If None, then zero vector).
-        :param method: integration method to use. RK4, Euler, semi-implicit Euler (Euler-SI),
-        semi-implicit RK4 (RK4-SI) and implicit Euler (ImplEuler or ImplEuler-NR) are available.
-        :return: updated minimal coordinates q^T = [x, y , theta, phi]
+
+        :param u: external control input.
+        :param method: integration method to use. Euler, RK4, their semi-implicit counterparts (Euler-SI, RK4-SI)
+        and implicit Euler (ImplEuler) are available.
+        (Only implicit Euler seems to run stably.)
+
+        :return: updated state vector z = [x, y , theta, phi, x_dot, y_dot, theta_dot, phi_dot]^T
         """
 
         # Construct current state vector
@@ -226,7 +295,7 @@ class Simulator:
                 z_new[:4] = z[:4] + self.dt * z_new[4:]
 
         elif method == "Euler" or method == "Euler-SI":
-            # Euler integration
+            # Explicit Euler integration
             z_new = z + self.dt * self.model.dynamics(z, u)
 
             if method == "Euler-SI":
@@ -234,69 +303,39 @@ class Simulator:
                 z_new[:4] = z[:4] + self.dt * z_new[4:]
 
         elif method == "ImplEuler":
-            # Implicit Euler integration
-            z_new = z.copy()
+            # Implicit Euler integration z_next = z_curr + dt * f(z_next)
 
-            # hyperparameters
-            max_iter = 20
-            tol = 1e-6
+            # hyperparameters of Newton-Raphson method # ToDo: tuning?
+            max_iter = 30
+            tol = 1e-8
+            alpha = .5
 
-            for _ in range(max_iter):
-                # Evaluate dynamics z_dot = f(z,u) at current guess z_new for new system state
-                f_val = self.model.dynamics(z_new, u)
-
-                # Implicit Euler update: z_{k+1} = z_k + dt * f(z_k{k+1})
-                z_next = z + self.dt * f_val
-
-                # Check convergence
-                if np.linalg.norm(z_next - z_new) < tol:
-                    z_new = z_next
-                    print("convergence of implicit Euler method achieved")
-                    break
-
-                # Update
-                z_new = z_next
-
-        # ToDo: check the implementation of Newton-Raphson-based implicit Euler integration
-        # ToDo: investigate numerical damping which is observable in animation
-        elif method == "ImplEuler-NR":
-            # Implicit Euler via Newton-Raphson on the residual
-            # r(z_next) = z_next - (z + dt * f(z_next)) = 0
-
-            def residual(z_candidate):
-                f_val = self.model.dynamics(z_candidate, u)
-                return z_candidate - (z + self.dt * f_val)
-
-            def jacobian_fd(z_candidate, delta=1e-6):
-                # finite-difference Jacobian of residual wrt z_candidate
-                n = z_candidate.size
-                J = np.zeros((n, n))
-                r0 = residual(z_candidate)
-                for j in range(n):
-                    z_pert = z_candidate.copy()
-                    z_pert[j] += delta
-                    rj = residual(z_pert)
-                    J[:, j] = (rj - r0) / delta
-                return J
-
-            # initial guess: do one semi-implicit Euler step as predictor
+            # Take current state z as initial guess for next state z_next
             z_guess = z.copy()
-            for it in range(5):  # up to 5 Newton iterations
-                r = residual(z_guess)
-                norm_r = np.linalg.norm(r)
 
-                if norm_r < 1e-6:
+            # Solve for z_next by using iterative Newton-Raphson method on the equation r(z_guess) = 0
+            for it in range(max_iter):
+                r = self._residual(z_guess, z, u)
+
+                # Check for sufficient convergence of the residual (termination criterion)
+                norm_r = np.linalg.norm(r)
+                if norm_r < tol:
+                    print("enough")
                     break
 
-                J = jacobian_fd(z_guess)
+                # Assume linear Taylor approximation of residual r(z_guess) ≈ r(z_guess) + J(z_guess) * (z_guess - z)
+                # Solve linear matrix equation J(z_guess) * (z_guess - z) = -r(z_guess) for (z_guess - z)
+                J = self._jacobian_fd(z_guess, z, u)
                 try:
-                    delta = np.linalg.solve(J, -r)
+                    newton_step = np.linalg.solve(J, -r)
                 except np.linalg.LinAlgError:
-                    delta = np.linalg.lstsq(J, -r, rcond=1e-12)[0]
+                    # in case Jacobian is singular, solve corresponding least-squares problem
+                    newton_step = np.linalg.lstsq(J, -r, rcond=1e-12)[0]
 
-                # damped Newton update to improve robustness
-                z_guess = z_guess + 0.5 * delta
+                # Damped Newton update to improve robustness (constant step length alpha)
+                z_guess += alpha * newton_step     # ToDo: line search?
 
+            #print("r = {}".format(norm_r))
             z_new = z_guess
 
         else:
@@ -544,11 +583,11 @@ if __name__ == "__main__":
 
     # Create model and simulator
     model = CartPendulum3D(z0)
-    sim = Simulator(model, dt=0.01, t_sim=20.0)
+    sim = Simulator(model, dt=0.005, t_sim=15.0)
 
     # Simulate system dynamics of the cart-pendulum model
-    # sim.simulate(u_fun=dummy_controller, method="ImplEuler-NR")
-    sim.simulate(method="ImplEuler-NR")
+    sim.simulate(u_fun=dummy_controller, method="ImplEuler")
+    # sim.simulate(method="ImplEuler")
 
     # Plot movement paths
     # sim.plot_paths()
