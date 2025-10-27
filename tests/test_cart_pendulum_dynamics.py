@@ -35,7 +35,7 @@ class TestCartPendulum3D(unittest.TestCase):
         """Test the pre-computation of trigonometric expressions."""
         self.model.theta = np.pi / 2
         self.model.phi = 0
-        self.model.update_aux_vars()
+        self.model._update_aux_vars()
         self.assertAlmostEqual(self.model._cTh, 0)
         self.assertAlmostEqual(self.model._sTh, 1)
         self.assertAlmostEqual(self.model._cPh, 1)
@@ -46,7 +46,7 @@ class TestCartPendulum3D(unittest.TestCase):
         """Test mass matrix computation when theta=0 (potential gimbal lock)."""
         self.model.theta = 0
         self.model.phi = 0
-        self.model.update_aux_vars()
+        self.model._update_aux_vars()
         M = self.model._compute_mass_matrix()
 
         # Expected matrix for theta=0, phi=0
@@ -66,7 +66,7 @@ class TestCartPendulum3D(unittest.TestCase):
         self.model.theta = np.pi / 3
         self.model.theta_dot = 0
         self.model.phi_dot = 0
-        self.model.update_aux_vars()
+        self.model._update_aux_vars()
         h = self.model._compute_h_vector()
 
         expected_h2 = -self.model._MpLG * np.sin(np.pi / 3)
@@ -86,13 +86,13 @@ class TestCartPendulum3D(unittest.TestCase):
         self.model.theta = 1e-7
         self.model.phi = 0
         self.model.x_dot = self.model.y_dot = self.model.theta_dot = self.model.phi_dot = 0
-        self.model.update_aux_vars()
+        self.model._update_aux_vars()
 
         # With theta near zero, h and d are near zero.
         # The mass matrix M will be nearly singular.
         # The regularization should prevent a LinAlgError.
         try:
-            q_ddot = self.model.compute_q_ddot(u=np.zeros(4))
+            q_ddot = self.model._compute_q_ddot(u=np.zeros(4))
             # We expect accelerations to be close to zero
             np.testing.assert_allclose(q_ddot, np.zeros(4), atol=1e-5)
         except np.linalg.LinAlgError:

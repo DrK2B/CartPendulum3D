@@ -49,7 +49,7 @@ class CartPendulum3D:
         :return:
         """
         self.x, self.y, self.theta, self.phi, self.x_dot, self.y_dot, self.theta_dot, self.phi_dot = z
-        self.update_aux_vars()
+        self._update_aux_vars()
 
     def get_state(self):
         """
@@ -60,7 +60,7 @@ class CartPendulum3D:
         return np.array([self.x, self.y, self.theta, self.phi,
                       self.x_dot, self.y_dot, self.theta_dot, self.phi_dot])
 
-    def update_aux_vars(self):
+    def _update_aux_vars(self):
         """
         Precompute all recurring trigonometric expressions
 
@@ -122,7 +122,7 @@ class CartPendulum3D:
         q_dot = np.array([self.x_dot, self.y_dot, self.theta_dot, self.phi_dot])
         return self.D @ q_dot
 
-    def compute_q_ddot(self, u=None, gl_threshold=1e-10, reg_strength=1e-9):
+    def _compute_q_ddot(self, u=None, gl_threshold=1e-10, reg_strength=1e-9):
         """
         Private method computing the second time derivative of q.
 
@@ -133,7 +133,6 @@ class CartPendulum3D:
         :return:
         """
         M = self._compute_mass_matrix()
-        # print("Kondition von M = {}".format(np.linalg.cond(M)))
         h = self._compute_h_vector()
         d = self._compute_d_vector()
         if u is None:
@@ -170,7 +169,7 @@ class CartPendulum3D:
         self.set_state(z)
 
         # Compute accelerations q_ddot
-        q_ddot = self.compute_q_ddot(u)
+        q_ddot = self._compute_q_ddot(u)
         # if not np.any(np.isnan(q_ddot)):
         #     print("q_ddot = {}".format(q_ddot))
 
@@ -178,10 +177,67 @@ class CartPendulum3D:
         return np.array([x_dot, y_dot, theta_dot, phi_dot,
                          q_ddot[0], q_ddot[1], q_ddot[2], q_ddot[3]])
 
+    def kinetic_energy(self, z=None):
+        """
+        Computes the kinetic energy of the system (assuming the given state z).
+
+        :param z: System state (if None, then the internal state of the model is used)
+        :return: Kinetic energy T of the system in J
+        """
+        if z is None:
+            x, y, th, ph, x_d, y_d, th_d, ph_d = self.get_state()
+        else:
+            x, y, th, ph, x_d, y_d, th_d, ph_d = z
+
+        cTh = np.cos(th)
+        sTh = np.sin(th)
+        cPh = np.cos(ph)
+        sPh = np.sin(ph)
+
+        # velocities of pendulum mass point
+        p_x_d = x_d + self.L * (cTh * cPh * th_d - sTh * sPh * ph_d)
+        p_y_d = y_d + self.L * (cTh * sPh * th_d + sTh * cPh * ph_d)
+        p_z_d = - self.L * (sTh * th_d)
+
+        v_sq_cart = x_d ** 2 + y_d ** 2
+        v_sq_pend = p_x_d ** 2 + p_y_d ** 2 + p_z_d ** 2
+
+        T_cart = 0.5 * self.M_c * v_sq_cart
+        T_pend = 0.5 * self.M_p * v_sq_pend
+
+        return T_cart + T_pend
+
+    def potential_energy(self, z=None):
+        """
+        Computes the potential energy of the system (assuming the given state z).
+        The reference potential lies at z = -L, i.e. U(z=-L) = 0.
+
+        :param z: System state (if None, then the internal state of the model is used).
+        :return: Potential energy U of the system in J.
+        """
+        if z is None:
+            th = self.theta
+        else:
+            th = z[2]
+
+        # Reference potential at z = 0, i.e. U(z=-L) = 0
+        U = self.M_p * self.G * self.L * (np.cos(th) + 1.)
+
+        return U
+
+    def get_energy(self, z=None):
+        """
+        Returns the total (mechanical) energy E = T + V [J] of the system
+
+        :param z: System state (if None, then the internal state of the model is used).
+        :return: Total (mechanical) system energy E.
+        """
+        return self.kinetic_energy(z) + self.potential_energy(z)
+
 
 class Simulator:
     """
-    Simulates the dynamics of a given system.
+    Simulates the dynamics of a given system numerically.
     """
 
     def __init__(self, model, dt=0.005, t_sim=10.):
@@ -363,6 +419,7 @@ class Simulator:
         :param u_fun: control function
         :param method: integration method to use. RK4, Euler, semi-implicit Euler (Euler-SI),
         semi-implicit RK4 (RK4-SI) and implicit Euler (ImplEuler or ImplEuler-NR) are available.
+        (There is numerical damping in case of implicit Euler which prevents numerical instability.)
 
         :return: trajectory of minimal coordinates q
         """
@@ -421,6 +478,43 @@ class Simulator:
         plt.tight_layout(rect=[0, 0.03, 1, 0.95])
         plt.show()
 
+    # ToDo: continue here...
+    def plot_energy(self):
+        """
+        Computes and plots the kinetic, potential and total (mechanical) energy over time for the simulated system
+        dynamics.
+
+        :return:
+        """
+        if len(self.history) == 0:
+            raise RuntimeError("Run simulate() first.")
+
+        # time axis
+        n_steps = len(self.history)
+        t_arr = np.arange(n_steps) * self.dt
+
+        T_arr = np.zeros(n_steps)
+        V_arr = np.zeros(n_steps)
+        E_arr = np.zeros(n_steps)
+
+        for k, z_k in enumerate(self.history):
+            T_arr[k] = self.model.kinetic_energy(z_k)
+            V_arr[k] = self.model.potential_energy(z_k)
+            E_arr[k] = T_arr[k] + V_arr[k]
+
+        # plot energies
+        plt.figure(figsize=(8, 4))
+        plt.plot(t_arr, T_arr, label="Kinetic T")
+        plt.plot(t_arr, V_arr, label="Potential V")
+        plt.plot(t_arr, E_arr, label="Total E = T+V", linewidth=2)
+        plt.xlabel("Time [s]")
+        plt.ylabel("Energy [J]")
+        plt.title("System Energy over Time")
+        plt.legend()
+        plt.grid(True)
+        plt.tight_layout()
+        plt.show()
+
     def animate(self, speed=15, cart_size=0.5):
         """
         Animates the system dynamics of the model.
@@ -440,41 +534,39 @@ class Simulator:
         tip_x = X + L * np.sin(TH) * np.cos(PH)
         tip_y = Y + L * np.sin(TH) * np.sin(PH)
         tip_z = L * np.cos(TH)
+        cs = cart_size / 2
 
-        fig = plt.figure(figsize=(8, 6))
-        ax = fig.add_subplot(111, projection='3d')
-        ax.set_xlim(-3, 3)
-        ax.set_ylim(-3, 3)
-        ax.set_zlim(-cart_size, 6.-cart_size)
-        ax.set_xlabel('X in m');
-        ax.set_ylabel('Y in m');
-        ax.set_zlabel('Z in m')
-        ax.set_title("3D Cart–Pendulum Animation")
+        fig = plt.figure(figsize=(12, 9))
+        ax_3d = fig.add_subplot(221, projection='3d')
+        ax_3d.set_xlim(-3, 3)
+        ax_3d.set_ylim(-3, 3)
+        ax_3d.set_zlim(-cart_size, 6.-cart_size)
+        ax_3d.set_xlabel('X in m');
+        ax_3d.set_ylabel('Y in m');
+        ax_3d.set_zlabel('Z in m')
+        ax_3d.set_title("3D Cart–Pendulum Animation")
 
         # Ground plane
-        x_plane = np.linspace(ax.get_xlim()[0], ax.get_xlim()[1], 2)
-        y_plane = np.linspace(ax.get_ylim()[0], ax.get_ylim()[1], 2)
+        x_plane = np.linspace(ax_3d.get_xlim()[0], ax_3d.get_xlim()[1], 2)
+        y_plane = np.linspace(ax_3d.get_ylim()[0], ax_3d.get_ylim()[1], 2)
         X_plane, Y_plane = np.meshgrid(x_plane, y_plane)
         Z_plane = np.full_like(X_plane, -cart_size)
-        ax.plot_surface(X_plane, Y_plane, Z_plane, color='lightgray', alpha=0.7, rstride=1, cstride=1)
+        ax_3d.plot_surface(X_plane, Y_plane, Z_plane, color='lightgray', alpha=0.7, rstride=1, cstride=1)
 
         # Time display
-        time_text = ax.text2D(0.8, 0.005, '', transform=ax.transAxes)
+        time_text = ax_3d.text2D(0., 0.9, '', transform=ax_3d.transAxes)
 
         # Pendulum rod & tip
-        pend_line, = ax.plot([], [], [], 'r-', lw=2)
-        tip_point, = ax.plot([], [], [], 'ro', markersize=6)
-        # Cart box (drawn as a cube)
-        # Pendulum tip path (dashed line)
-        pendulum_path_line, = ax.plot([], [], [], 'r--', alpha=0.5, lw=1)
+        pend_line_3d, = ax_3d.plot([], [], [], 'r-', lw=2)
+        tip_point_3d, = ax_3d.plot([], [], [], 'ro', markersize=6)
+        pendulum_path_line_3d, = ax_3d.plot([], [], [], 'r--', alpha=0.5, lw=1)
 
-        cart_box = [ax.plot([], [], [], 'k-', lw=2)[0] for _ in range(12)]
+        cart_box_3d = [ax_3d.plot([], [], [], 'k-', lw=2)[0] for _ in range(12)]
 
-        # Ground path
-        path_line, = ax.plot([], [], [], 'b--', alpha=0.6, lw=1.5) # Changed to blue solid line
+        # Ground path for 3D plot
+        path_line_3d, = ax_3d.plot([], [], [], 'b--', alpha=0.6, lw=1.5)
 
         # Cube edges relative to cart center
-        cs = cart_size / 2
         cube_edges = [
             [[-cs, -cs, -cs], [cs, -cs, -cs]],
             [[cs, -cs, -cs], [cs, cs, -cs]],
@@ -490,25 +582,85 @@ class Simulator:
             [[-cs, cs, cs], [-cs, -cs, cs]],
         ]
 
+        # 2D Projections
+        ax_xy = fig.add_subplot(222)
+        ax_xy.set_xlim(-3, 3)
+        ax_xy.set_ylim(-3, 3)
+        ax_xy.set_xlabel('X in m')
+        ax_xy.set_ylabel('Y in m')
+        ax_xy.set_title('XY-Plane Projection')
+        ax_xy.set_aspect('equal', adjustable='box')
+        ax_xy.grid(True)
+        # Replace marker with a Rectangle for consistent scaling and positioning
+        cart_xy = plt.Rectangle((0, 0), 0, 0, fc='k')
+        ax_xy.add_patch(cart_xy)
+        pend_line_xy, = ax_xy.plot([], [], 'r-', lw=2)
+        tip_point_xy, = ax_xy.plot([], [], 'ro', markersize=6)
+        path_line_xy, = ax_xy.plot([], [], 'b--', alpha=0.6, lw=1.5)
+
+        ax_yz = fig.add_subplot(223)
+        ax_yz.set_xlim(-3, 3)
+        ax_yz.set_ylim(-cart_size, 3.)
+        ax_yz.set_xlabel('Y in m')
+        ax_yz.set_ylabel('Z in m')
+        ax_yz.set_title('YZ-Plane Projection')
+        ax_yz.set_aspect('equal', adjustable='box')
+        ax_yz.grid(True)
+        cart_yz = plt.Rectangle((0, 0), 0, 0, fc='k')
+        ax_yz.add_patch(cart_yz)
+        pend_line_yz, = ax_yz.plot([], [], 'r-', lw=2)
+        tip_point_yz, = ax_yz.plot([], [], 'ro', markersize=6)
+
+        ax_xz = fig.add_subplot(224)
+        ax_xz.set_xlim(-3, 3)
+        ax_xz.set_ylim(-cart_size, 3.)
+        ax_xz.set_xlabel('X in m')
+        ax_xz.set_ylabel('Z in m')
+        ax_xz.set_title('XZ-Plane Projection')
+        ax_xz.set_aspect('equal', adjustable='box')
+        ax_xz.grid(True)
+        cart_xz = plt.Rectangle((0, 0), 0, 0, fc='k')
+        ax_xz.add_patch(cart_xz)
+        pend_line_xz, = ax_xz.plot([], [], 'r-', lw=2)
+        tip_point_xz, = ax_xz.plot([], [], 'ro', markersize=6)
+
+        plt.tight_layout()
+
         def init():
             """
             Initializes the animation frame.
 
             :return: Initial frame
             """
-            for line in cart_box:
+            for line in cart_box_3d:
                 line.set_data([], [])
                 line.set_3d_properties([])
-            pend_line.set_data([], [])
-            pend_line.set_3d_properties([])
-            tip_point.set_data([], [])
-            tip_point.set_3d_properties([])
-            pendulum_path_line.set_data([], [])
-            pendulum_path_line.set_3d_properties([])
-            path_line.set_data([], [])
-            path_line.set_3d_properties([])
+            pend_line_3d.set_data([], [])
+            pend_line_3d.set_3d_properties([])
+            tip_point_3d.set_data([], [])
+            tip_point_3d.set_3d_properties([])
+            pendulum_path_line_3d.set_data([], [])
+            pendulum_path_line_3d.set_3d_properties([])
+            path_line_3d.set_data([], [])
+            path_line_3d.set_3d_properties([])
             time_text.set_text('')
-            return cart_box + [pend_line, tip_point, pendulum_path_line, path_line, time_text]
+
+            cart_xy.set_width(0) # Hide the rectangle initially
+            pend_line_xy.set_data([], [])
+            tip_point_xy.set_data([], [])
+            path_line_xy.set_data([], [])
+
+            cart_yz.set_width(0)
+            pend_line_yz.set_data([], [])
+            tip_point_yz.set_data([], [])
+
+            cart_xz.set_width(0)
+            pend_line_xz.set_data([], [])
+            tip_point_xz.set_data([], [])
+            return cart_box_3d + [pend_line_3d, tip_point_3d, pendulum_path_line_3d, path_line_3d, time_text, \
+                                  cart_xy, pend_line_xy, tip_point_xy, path_line_xy,
+                                  pend_line_yz, tip_point_yz,
+                                  pend_line_xz, tip_point_xz, cart_yz, cart_xz]
 
         def update(i):
             """
@@ -523,40 +675,67 @@ class Simulator:
             cz = -cs
 
             # Update cube (cart)
-            for line, e in zip(cart_box, cube_edges):
+            for line, e in zip(cart_box_3d, cube_edges):
                 p1 = np.array(e[0]) + np.array([cx, cy, cz])
                 p2 = np.array(e[1]) + np.array([cx, cy, cz])
                 line.set_data([p1[0], p2[0]], [p1[1], p2[1]])
                 line.set_3d_properties([p1[2], p2[2]])
 
-            # Update pendulum
-            pend_line.set_data([cx, tip_x[i]], [cy, tip_y[i]])
-            pend_line.set_3d_properties([0, tip_z[i]])
+            # Update pendulum 3D
+            pend_line_3d.set_data([cx, tip_x[i]], [cy, tip_y[i]])
+            pend_line_3d.set_3d_properties([0, tip_z[i]])
 
-            tip_point.set_data([tip_x[i]], [tip_y[i]])
-            tip_point.set_3d_properties([tip_z[i]])
+            tip_point_3d.set_data([tip_x[i]], [tip_y[i]])
+            tip_point_3d.set_3d_properties([tip_z[i]])
 
             # Update pendulum path (last 50 points)
             path_length = 50 # Number of points to show in the path
             start_idx = max(0, i - path_length)
-            pendulum_path_line.set_data(tip_x[start_idx:i], tip_y[start_idx:i])
-            pendulum_path_line.set_3d_properties(tip_z[start_idx:i])
+            pendulum_path_line_3d.set_data(tip_x[start_idx:i], tip_y[start_idx:i])
+            pendulum_path_line_3d.set_3d_properties(tip_z[start_idx:i])
 
-            # Ground path
-            path_line.set_data(X[:i], Y[:i])
-            path_line.set_3d_properties(np.full(i, -cart_size))
+            # Ground path 3D
+            path_line_3d.set_data(X[:i], Y[:i])
+            path_line_3d.set_3d_properties(np.full(i, -cart_size))
 
             # Update time display
             t = i * self.dt
             time_text.set_text(f'Time: {t:.2f} s')
 
-            return cart_box + [pend_line, tip_point, pendulum_path_line, path_line, time_text]
+            # Update 2D projections
+            # XY-plane
+            # Position the rectangle with its bottom-left corner at (cx - cs, cy - cs)
+            cart_xy.set_xy((cx - cs, cy - cs))
+            cart_xy.set_width(cart_size); cart_xy.set_height(cart_size)
+            pend_line_xy.set_data([cx, tip_x[i]], [cy, tip_y[i]])
+            tip_point_xy.set_data([tip_x[i]], [tip_y[i]])
+            path_line_xy.set_data(X[:i], Y[:i])
+
+            # YZ-plane
+            cart_yz.set_xy((cy - cs, -cart_size))
+            cart_yz.set_width(cart_size)
+            cart_yz.set_height(cart_size)
+            pend_line_yz.set_data([cy, tip_y[i]], [0, tip_z[i]])
+            tip_point_yz.set_data([tip_y[i]], [tip_z[i]])
+
+            # XZ-plane
+            cart_xz.set_xy((cx - cs, -cart_size))
+            cart_xz.set_width(cart_size)
+            cart_xz.set_height(cart_size)
+            pend_line_xz.set_data([cx, tip_x[i]], [0, tip_z[i]])
+            tip_point_xz.set_data([tip_x[i]], [tip_z[i]])
+
+            return cart_box_3d + [pend_line_3d, tip_point_3d, pendulum_path_line_3d, path_line_3d, time_text,
+                                  cart_xy, pend_line_xy, tip_point_xy, path_line_xy,
+                                  pend_line_yz, tip_point_yz, pend_line_xz, tip_point_xz, cart_yz, cart_xz]
 
         ani = FuncAnimation(fig, update, frames=len(X),
                             init_func=init, interval=1000*self.dt/speed,
                             blit=True)
         # ani.save("cartpendulum3d.mp4", fps=30)
 
+        # Adjust layout to prevent overlapping titles/labels
+        plt.tight_layout()
         plt.show()
         return ani
 
@@ -596,11 +775,14 @@ if __name__ == "__main__":
     sim = Simulator(model, dt=0.005, t_sim=15.0)
 
     # Simulate system dynamics of the cart-pendulum model
-    # sim.simulate(u_fun=dummy_controller, method="ImplEuler")
-    sim.simulate(method="ImplEuler")
+    sim.simulate(u_fun=dummy_controller, method="ImplEuler")
+    # sim.simulate(method="ImplEuler")
 
     # Animate system dynamics
-    sim.animate(speed=10)
+    sim.animate(speed=100)
+
+    # Visual check of energy conservation / dissipation
+    sim.plot_energy()
 
     # Plot state trajectory
-    sim.plot_states()
+    # sim.plot_states()
