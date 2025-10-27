@@ -1,6 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
+import matplotlib.ticker as ticker
 
 
 class CartPendulum3D:
@@ -121,7 +122,7 @@ class CartPendulum3D:
         q_dot = np.array([self.x_dot, self.y_dot, self.theta_dot, self.phi_dot])
         return self.D @ q_dot
 
-    def compute_q_ddot(self, u=None, gl_threshold=1e-6, reg_strength=1e-5):
+    def compute_q_ddot(self, u=None, gl_threshold=1e-10, reg_strength=1e-9):
         """
         Private method computing the second time derivative of q.
 
@@ -266,14 +267,16 @@ class Simulator:
 
         return J
 
-    def step(self, u, method="ImplEuler"):
+    def step(self, u, method="ImplEuler", max_iter=10, tol=1e-6, alpha_min=1e-2):
         """
         Performs a single time step simulation.
 
         :param u: external control input.
         :param method: integration method to use. Euler, RK4, their semi-implicit counterparts (Euler-SI, RK4-SI)
-        and implicit Euler (ImplEuler) are available.
-        (Only implicit Euler seems to run stably.)
+        and implicit Euler (ImplEuler) are available. (Only implicit Euler seems to run stably.)
+        :param max_iter: maximum number of iterations for Newton-Raphson method (only relevant for implicit Euler)
+        :param tol: tolerance for Newton-Raphson method (only relevant for implicit Euler)
+        :param alpha_min: minimum Newton step size for Newton-Raphson method (only relevant for implicit Euler)
 
         :return: updated state vector z = [x, y , theta, phi, x_dot, y_dot, theta_dot, phi_dot]^T
         """
@@ -305,22 +308,16 @@ class Simulator:
         elif method == "ImplEuler":
             # Implicit Euler integration z_next = z_curr + dt * f(z_next)
 
-            # hyperparameters of Newton-Raphson method # ToDo: tuning?
-            max_iter = 30
-            tol = 1e-8
-            alpha = .5
-
             # Take current state z as initial guess for next state z_next
             z_guess = z.copy()
 
             # Solve for z_next by using iterative Newton-Raphson method on the equation r(z_guess) = 0
-            for it in range(max_iter):
+            for _ in range(max_iter):
                 r = self._residual(z_guess, z, u)
 
                 # Check for sufficient convergence of the residual (termination criterion)
                 norm_r = np.linalg.norm(r)
                 if norm_r < tol:
-                    print("enough")
                     break
 
                 # Assume linear Taylor approximation of residual r(z_guess) ≈ r(z_guess) + J(z_guess) * (z_guess - z)
@@ -332,10 +329,21 @@ class Simulator:
                     # in case Jacobian is singular, solve corresponding least-squares problem
                     newton_step = np.linalg.lstsq(J, -r, rcond=1e-12)[0]
 
-                # Damped Newton update to improve robustness (constant step length alpha)
-                z_guess += alpha * newton_step     # ToDo: line search?
+                # Line search on Newton step length alpha
+                alpha = 1.
+                while alpha > alpha_min:
+                    # Check whether current alpha leads to better guess for next state
+                    trial = z_guess + alpha * newton_step
+                    r_trial = self._residual(trial, z, u)
+                    if np.linalg.norm(r_trial) < norm_r:
+                        z_guess = trial
+                        break
+                    # ...halve alpha if it does not lead to better guess
+                    alpha *= 0.5
+                else:
+                    # if loop is exited without break, perform a tiny Newton step with alpha_min as Newton step length
+                    z_guess += alpha_min*newton_step
 
-            #print("r = {}".format(norm_r))
             z_new = z_guess
 
         else:
@@ -372,61 +380,52 @@ class Simulator:
         self.history = np.array(self.history)
         return self.history
 
-    # ToDo
-    def plot_trajectory(self):
+    def plot_states(self):
         """
-        Plots the system state trajectory.
-
-        :return:
-        """
-        if len(self.history) == 0:
-            raise RuntimeError("Run simulate() first.")
-        pass
-
-    def plot_paths(self):
-        """
-        Plots the 3D path of the cart and the pendulum tip.
+        Plots each system state over time.
 
         :return:
         """
         if len(self.history) == 0:
             raise RuntimeError("Run simulate() first.")
 
-        X, Y, TH, PH, _, _, _, _ = self.history.T
-        L = self.model.L
+        time = np.arange(0, self.t_sim, self.dt)
+        if len(time) > len(self.history):
+            time = time[:len(self.history)]
+        elif len(time) < len(self.history):
+            self.history = self.history[:len(time)]
 
-        fig = plt.figure(figsize=(8, 6))
-        ax = fig.add_subplot(111, projection='3d')
+        fig, axs = plt.subplots(4, 2, figsize=(12, 10))
+        fig.suptitle('Cart-Pendulum State Evolutions')
 
-        # Draw static elements (axes)
-        ax.set_xlim(-2, 2)
-        ax.set_ylim(-2, 2)
-        ax.set_zlim(0, 2)
-        ax.set_xlabel('X in m')
-        ax.set_ylabel('Y in m')
-        ax.set_zlabel('Z in m')
-        ax.set_title("3D Cart–Pendulum Path")
+        labels = [
+            r"$x$ in m", r"$y$ in m", r"$\theta$ in rad", r"$\varphi$ in rad",
+            r"$\dot{x}$ in m/s", r"$\dot{y}$ in m/s", r"$\dot{\Theta}$ in rad/s", r"$\dot{\varphi}$ in rad/s"
+        ]
 
-        # Compute pendulum tip path
-        tip_x = X + L * np.sin(TH) * np.cos(PH)
-        tip_y = Y + L * np.sin(TH) * np.sin(PH)
-        tip_z = L * np.cos(TH)
+        decimal_places = 2
+        formatter = ticker.StrMethodFormatter(f"{{x:0.{decimal_places}f}}")
 
-        # Plot cart path and pendulum tip path
-        ax.plot(X, Y, np.zeros_like(X), 'k--', alpha=0.5, label='Cart path')
-        ax.plot(tip_x, tip_y, tip_z, 'r-', label='Pendulum tip path')
+        for i in range(8):
+            row = i % 4
+            col = int(i > 3)
+            axs[row, col].plot(time, self.history[:, i])
+            axs[row, col].set_ylabel(labels[i])
+            axs[row, col].grid(True)
 
-        # Draw the final configuration
-        ax.plot([X[-1], tip_x[-1]], [Y[-1], tip_y[-1]], [0, tip_z[-1]], 'b-', linewidth=3)
-        ax.scatter(tip_x[-1], tip_y[-1], tip_z[-1], color='r', s=50)
-        ax.legend()
+            axs[row, col].yaxis.set_major_formatter(formatter)
+
+        axs[3, 0].set_xlabel(r"$t$ in s")
+        axs[3, 1].set_xlabel(r"$t$ in s")
+
+        plt.tight_layout(rect=[0, 0.03, 1, 0.95])
         plt.show()
 
-    def animate(self, speed=1.5, cart_size=0.5):
+    def animate(self, speed=15, cart_size=0.5):
         """
         Animates the system dynamics of the model.
 
-        :param speed: animation speed (default value of 1.5 for approx. normal speed)
+        :param speed: animation speed
         :param cart_size: edge length of the cube-shaped cart
 
         :return: the animation
@@ -450,7 +449,7 @@ class Simulator:
         ax.set_xlabel('X in m');
         ax.set_ylabel('Y in m');
         ax.set_zlabel('Z in m')
-        ax.set_title("3D Cart–Pendulum Simulation")
+        ax.set_title("3D Cart–Pendulum Animation")
 
         # Ground plane
         x_plane = np.linspace(ax.get_xlim()[0], ax.get_xlim()[1], 2)
@@ -466,6 +465,9 @@ class Simulator:
         pend_line, = ax.plot([], [], [], 'r-', lw=2)
         tip_point, = ax.plot([], [], [], 'ro', markersize=6)
         # Cart box (drawn as a cube)
+        # Pendulum tip path (dashed line)
+        pendulum_path_line, = ax.plot([], [], [], 'r--', alpha=0.5, lw=1)
+
         cart_box = [ax.plot([], [], [], 'k-', lw=2)[0] for _ in range(12)]
 
         # Ground path
@@ -501,10 +503,12 @@ class Simulator:
             pend_line.set_3d_properties([])
             tip_point.set_data([], [])
             tip_point.set_3d_properties([])
+            pendulum_path_line.set_data([], [])
+            pendulum_path_line.set_3d_properties([])
             path_line.set_data([], [])
             path_line.set_3d_properties([])
             time_text.set_text('')
-            return cart_box + [pend_line, tip_point, path_line, time_text]
+            return cart_box + [pend_line, tip_point, pendulum_path_line, path_line, time_text]
 
         def update(i):
             """
@@ -532,15 +536,21 @@ class Simulator:
             tip_point.set_data([tip_x[i]], [tip_y[i]])
             tip_point.set_3d_properties([tip_z[i]])
 
+            # Update pendulum path (last 50 points)
+            path_length = 50 # Number of points to show in the path
+            start_idx = max(0, i - path_length)
+            pendulum_path_line.set_data(tip_x[start_idx:i], tip_y[start_idx:i])
+            pendulum_path_line.set_3d_properties(tip_z[start_idx:i])
+
             # Ground path
             path_line.set_data(X[:i], Y[:i])
             path_line.set_3d_properties(np.full(i, -cart_size))
 
             # Update time display
             t = i * self.dt
-            time_text.set_text(f'Time: {t:.2f}s')
+            time_text.set_text(f'Time: {t:.2f} s')
 
-            return cart_box + [pend_line, tip_point, path_line, time_text]
+            return cart_box + [pend_line, tip_point, pendulum_path_line, path_line, time_text]
 
         ani = FuncAnimation(fig, update, frames=len(X),
                             init_func=init, interval=1000*self.dt/speed,
@@ -586,11 +596,11 @@ if __name__ == "__main__":
     sim = Simulator(model, dt=0.005, t_sim=15.0)
 
     # Simulate system dynamics of the cart-pendulum model
-    sim.simulate(u_fun=dummy_controller, method="ImplEuler")
-    # sim.simulate(method="ImplEuler")
-
-    # Plot movement paths
-    # sim.plot_paths()
+    # sim.simulate(u_fun=dummy_controller, method="ImplEuler")
+    sim.simulate(method="ImplEuler")
 
     # Animate system dynamics
-    sim.animate(speed=50)
+    sim.animate(speed=10)
+
+    # Plot state trajectory
+    sim.plot_states()
