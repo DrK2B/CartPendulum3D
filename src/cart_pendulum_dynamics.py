@@ -1,7 +1,11 @@
+from pickle import UNICODE
+
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation
 import matplotlib.ticker as ticker
+import os
+import datetime as dt
 
 
 class CartPendulum3D:
@@ -225,7 +229,7 @@ class CartPendulum3D:
 
         return U
 
-    def get_energy(self, z=None):
+    def compute_energy(self, z=None):
         """
         Returns the total (mechanical) energy E = T + V [J] of the system
 
@@ -478,7 +482,6 @@ class Simulator:
         plt.tight_layout(rect=[0, 0.03, 1, 0.95])
         plt.show()
 
-    # ToDo: continue here...
     def plot_energy(self):
         """
         Computes and plots the kinetic, potential and total (mechanical) energy over time for the simulated system
@@ -489,24 +492,24 @@ class Simulator:
         if len(self.history) == 0:
             raise RuntimeError("Run simulate() first.")
 
-        # time axis
+        # Time axis
         n_steps = len(self.history)
         t_arr = np.arange(n_steps) * self.dt
 
         T_arr = np.zeros(n_steps)
-        V_arr = np.zeros(n_steps)
+        U_arr = np.zeros(n_steps)
         E_arr = np.zeros(n_steps)
 
         for k, z_k in enumerate(self.history):
             T_arr[k] = self.model.kinetic_energy(z_k)
-            V_arr[k] = self.model.potential_energy(z_k)
-            E_arr[k] = T_arr[k] + V_arr[k]
+            U_arr[k] = self.model.potential_energy(z_k)
+            E_arr[k] = self.model.compute_energy(z_k)
 
-        # plot energies
+        # Plot energies
         plt.figure(figsize=(8, 4))
-        plt.plot(t_arr, T_arr, label="Kinetic T")
-        plt.plot(t_arr, V_arr, label="Potential V")
-        plt.plot(t_arr, E_arr, label="Total E = T+V", linewidth=2)
+        plt.plot(t_arr, T_arr, label="Kinetic Energy $T$")
+        plt.plot(t_arr, U_arr, label="Potential Energy $U$")
+        plt.plot(t_arr, E_arr, label="Total Energy $E = T+u$", linewidth=2)
         plt.xlabel("Time [s]")
         plt.ylabel("Energy [J]")
         plt.title("System Energy over Time")
@@ -515,12 +518,13 @@ class Simulator:
         plt.tight_layout()
         plt.show()
 
-    def animate(self, speed=15, cart_size=0.5):
+    def animate(self, speed=15, cart_size=0.5, save=False):
         """
         Animates the system dynamics of the model.
 
         :param speed: animation speed
         :param cart_size: edge length of the cube-shaped cart
+        :param save: boolean which indicates whether animation file is saved or not
 
         :return: the animation
         """
@@ -732,7 +736,28 @@ class Simulator:
         ani = FuncAnimation(fig, update, frames=len(X),
                             init_func=init, interval=1000*self.dt/speed,
                             blit=True)
-        # ani.save("cartpendulum3d.mp4", fps=30)
+
+        # ToDo: saving animation does not work...
+        if save:
+            target_dir = os.path.join("..", "data", "ani")
+
+            # Create the target directory if it doesn't exist
+            os.makedirs(target_dir, exist_ok=True)
+
+            timestamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+            filename = f"cart_pendulum_3D_{timestamp}.mp4"
+
+            relative_filepath = os.path.join(target_dir, filename)
+
+            try:
+                # Use 'ffmpeg' writer and specify codec and pixel format
+                ani.save(relative_filepath, writer='ffmpeg', fps=30,
+                         extra_args=['-vcodec', 'libx264', '-pix_fmt', 'yuv420p'])
+
+                print(f"Animation successfully configured to save to: {relative_filepath}")
+            except NameError:
+                raise RuntimeError("The animation object (ani) is not defined. "
+                                   "Ensure your simulation or plotting code has run successfully.")
 
         # Adjust layout to prevent overlapping titles/labels
         plt.tight_layout()
@@ -772,14 +797,14 @@ if __name__ == "__main__":
 
     # Create model and simulator
     model = CartPendulum3D(z0)
-    sim = Simulator(model, dt=0.005, t_sim=15.0)
+    sim = Simulator(model, dt=0.005, t_sim=5.0)
 
     # Simulate system dynamics of the cart-pendulum model
     sim.simulate(u_fun=dummy_controller, method="ImplEuler")
     # sim.simulate(method="ImplEuler")
 
     # Animate system dynamics
-    sim.animate(speed=100)
+    sim.animate(speed=100, save=True)
 
     # Visual check of energy conservation / dissipation
     sim.plot_energy()
