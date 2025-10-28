@@ -509,11 +509,11 @@ class Simulator:
         plt.figure(figsize=(8, 4))
         plt.plot(t_arr, T_arr, label="Kinetic Energy $T$")
         plt.plot(t_arr, U_arr, label="Potential Energy $U$")
-        plt.plot(t_arr, E_arr, label="Total Energy $E = T+u$", linewidth=2)
+        plt.plot(t_arr, E_arr, label="Total Energy $E=T+U$", linewidth=2)
         plt.xlabel("Time [s]")
         plt.ylabel("Energy [J]")
         plt.title("System Energy over Time")
-        plt.legend()
+        plt.legend(loc='lower right')
         plt.grid(True)
         plt.tight_layout()
         plt.show()
@@ -797,17 +797,17 @@ if __name__ == "__main__":
 
     # Create model and simulator
     model = CartPendulum3D(z0)
-    sim = Simulator(model, dt=0.005, t_sim=5.0)
+    sim = Simulator(model, dt=0.005, t_sim=10.0)
 
     # Simulate system dynamics of the cart-pendulum model
-    sim.simulate(u_fun=dummy_controller, method="ImplEuler")
-    # sim.simulate(method="ImplEuler")
-
-    # Animate system dynamics
-    sim.animate(speed=100, save=True)
+    # sim.simulate(u_fun=dummy_controller, method="ImplEuler")
+    sim.simulate(method="ImplEuler")
 
     # Visual check of energy conservation / dissipation
     sim.plot_energy()
+
+    # Animate system dynamics
+    sim.animate(speed=100, save=False)
 
     # Plot state trajectory
     # sim.plot_states()
