@@ -1,13 +1,9 @@
-from pickle import UNICODE
-
 import numpy as np
 import matplotlib.pyplot as plt
-from matplotlib.animation import FuncAnimation
+from matplotlib.animation import FuncAnimation, FFMpegWriter
 import matplotlib.ticker as ticker
 import os
 import datetime as dt
-
-import src.controller as ctrl
 
 
 class CartPendulum3D:
@@ -520,7 +516,7 @@ class Simulator:
         plt.tight_layout()
         plt.show()
 
-    def animate(self, speed=15, cart_size=0.5, save=False):
+    def animate(self, speed=1, cart_size=0.5, save=False):
         """
         Animates the system dynamics of the model.
 
@@ -739,27 +735,19 @@ class Simulator:
                             init_func=init, interval=1000*self.dt/speed,
                             blit=True)
 
-        # ToDo: saving animation does not work...
         if save:
-            target_dir = os.path.join("..", "data", "ani")
-
             # Create the target directory if it doesn't exist
+            target_dir = os.path.join("data", "ani")
             os.makedirs(target_dir, exist_ok=True)
 
-            timestamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+            # Create filename with timestamp and corresponding relative file path
+            timestamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S") # Use a timestamp for unique filenames
             filename = f"cart_pendulum_3D_{timestamp}.mp4"
-
             relative_filepath = os.path.join(target_dir, filename)
 
-            try:
-                # Use 'ffmpeg' writer and specify codec and pixel format
-                ani.save(relative_filepath, writer='ffmpeg', fps=30,
-                         extra_args=['-vcodec', 'libx264', '-pix_fmt', 'yuv420p'])
-
-                print(f"Animation successfully configured to save to: {relative_filepath}")
-            except NameError:
-                raise RuntimeError("The animation object (ani) is not defined. "
-                                   "Ensure your simulation or plotting code has run successfully.")
+            print(f"Saving animation to {relative_filepath}...")
+            ani.save(relative_filepath, fps=round(1./self.dt))
+            print(f"Animation successfully saved to: {relative_filepath}")
 
         # Adjust layout to prevent overlapping titles/labels
         plt.tight_layout()

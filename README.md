@@ -55,17 +55,16 @@ To set up the project, you'll need Python 3.8+ and a few common scientific compu
 
 ## How to Use the Simulator
 
-All the core logic is contained within `src/cart_pendulum_dynamics.py`. You can run the script directly to see a default simulation.
+All the core logic is contained within the folder `src`. You can run the script `main.py` directly to see a default simulation.
 
 ```sh
-python src/cart_pendulum_dynamics.py
+python main.py
 ```
-
-This will execute the example code in the `if __name__ == "__main__"` block, which simulates the system and displays the energy plot followed by the animation window.
+This will execute the example code in the `main` function.
 
 ### Customizing the Simulation
 
-You can easily customize the simulation by modifying the main execution block at the bottom of `src/cart_pendulum_dynamics.py`.
+You can easily customize the simulation by modifying the main in `main`function in `main.py`.
 
 #### 1. Changing the Initial State
 
@@ -82,7 +81,7 @@ z0 = [0.,       # Initial x position [m]
       0.,       # Initial theta angular velocity [rad/s]
       0.]       # Initial phi angular velocity [rad/s]
 
-model = CartPendulum3D(z0)
+model = cp.CartPendulum3D(z0)
 ```
 
 #### 2. Adjusting Model and Simulator Parameters
@@ -91,10 +90,10 @@ You can change physical parameters (mass, length) when creating the `CartPendulu
 
 ```python
 # Create a model with a heavier pendulum
-model = CartPendulum3D(z0, m_pend=2.0, l_pend=1.5)
+model = cp.CartPendulum3D(z0, m_pend=2.0, l_pend=1.5)
 
 # Create a simulator for a shorter duration with a smaller time step
-sim = Simulator(model, dt=0.001, t_sim=5.0)
+sim = cp.Simulator(model, dt=0.001, t_sim=5.0)
 ```
 
 #### 3. Choosing an Integration Method
@@ -110,20 +109,7 @@ sim.simulate(method="ImplEuler")
 
 To apply external forces or torques, define a controller function that takes time `t` as an input and returns a 4-element NumPy array `[Fx, Fy, tau_th, tau_ph]`. Pass this function to `sim.simulate()` using the `u_fun` argument.
 
-A `dummy_controller` is provided as an example:
-
-```python
-def dummy_controller(t, y=None):
-    """Exerts a small push in x direction for 1 s."""
-    Fx = -5.0 if t < 1.0 else 0.0
-    Fy = 0.0
-    tau_th = 0.0
-    tau_ph = 0.0
-    return np.array([Fx, Fy, tau_th, tau_ph])
-
-# Run the simulation with the controller
-sim.simulate(u_fun=dummy_controller, method="ImplEuler")
-```
+A `dummy_controller` is provided in `src/controller.py` as an example.
 
 ### Viewing Results
 
@@ -135,15 +121,7 @@ The `Simulator` class provides methods to visualize the results after a simulati
     *   `speed < 1`: Aims for slow-motion playback (e.g., `speed=0.5` is half-speed).
     
     **Note**: The actual playback speed is limited by your computer's performance. If the time to compute and render a single frame is longer than the target interval (`dt / speed`), the animation will run slower than intended.
+*   **`sim.animate(speed=10, save=True)`**: To save the animation, set `save=True`. (Saving may cause runtime errors!) 
+    
 *   **`sim.plot_energy()`**: Plots the kinetic, potential, and total mechanical energy over time. This is useful for verifying that the simulation is physically plausible (i.e., energy is conserved or dissipated correctly).
 *   **`sim.plot_states()`**: Generates 8 subplots showing the time evolution of each state variable.
-
-## Running Tests
-
-The project includes a suite of unit tests to verify the correctness of the physics calculations and simulator logic. To run the tests, navigate to the project's root directory (`InvertedPendulum`) and run:
-
-```sh
-python -m unittest discover
-```
-
-You should see an "OK" message indicating that all tests passed successfully.

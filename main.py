@@ -17,17 +17,17 @@ def main():
 
     # Create model and simulator
     model = cp.CartPendulum3D(z0)
-    sim = cp.Simulator(model, dt=0.005, t_sim=10.0)
+    sim = cp.Simulator(model, dt=0.005, t_sim=2.0)
 
     # Simulate system dynamics of the cart-pendulum model
     sim.simulate(u_fun=ctrl.dummy_controller, method="ImplEuler")
     # sim.simulate(method="ImplEuler")
 
+    # Animate system dynamics
+    sim.animate(speed=1)
+
     # Visual check of energy conservation / dissipation
     sim.plot_energy()
-
-    # Animate system dynamics
-    sim.animate(speed=100, save=False)
 
     # Plot state trajectory
     # sim.plot_states()
