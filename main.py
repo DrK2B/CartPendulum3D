@@ -17,7 +17,7 @@ def main():
 
     # Create model and simulator
     model = cp.CartPendulum3D(z0)
-    sim = cp.Simulator(model, dt=0.005, t_sim=2.0)
+    sim = cp.Simulator(model, dt=0.005, t_sim=15.0)
 
     # Simulate system dynamics of the cart-pendulum model
     sim.simulate(u_fun=ctrl.dummy_controller, method="ImplEuler")
