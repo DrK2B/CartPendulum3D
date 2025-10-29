@@ -1,16 +1,36 @@
-# This is a sample Python script.
+import numpy as np
 
-# Press Umschalt+F10 to execute it or replace it with your code.
-# Press Double Shift to search everywhere for classes, files, tool windows, actions, and settings.
-
-
-def print_hi(name):
-    # Use a breakpoint in the code line below to debug your script.
-    print(f'Hi, {name}')  # Press Strg+F8 to toggle the breakpoint.
+import src.cart_pendulum_dynamics as cp
+import src.controller as ctrl
 
 
-# Press the green button in the gutter to run the script.
-if __name__ == '__main__':
-    print_hi('PyCharm')
+def main():
+    # Define initial system state
+    z0 = [0.,           # x position
+          0.,           # y position
+          0.1,          # theta angle
+          np.pi/2.,   # phi angle
+          0.,           # x_dot velocity
+          0.,           # y_dot velocity
+          0.,           # theta_dot velocity
+          0.]           # phi_dot velocity
 
-# See PyCharm help at https://www.jetbrains.com/help/pycharm/
+    # Create model and simulator
+    model = cp.CartPendulum3D(z0)
+    sim = cp.Simulator(model, dt=0.005, t_sim=10.0)
+
+    # Simulate system dynamics of the cart-pendulum model
+    sim.simulate(u_fun=ctrl.dummy_controller, method="ImplEuler")
+    # sim.simulate(method="ImplEuler")
+
+    # Visual check of energy conservation / dissipation
+    sim.plot_energy()
+
+    # Animate system dynamics
+    sim.animate(speed=100, save=False)
+
+    # Plot state trajectory
+    # sim.plot_states()
+
+if __name__ == "__main__":
+    main()
