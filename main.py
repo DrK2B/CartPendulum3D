@@ -8,7 +8,7 @@ def main():
     # Define initial system state
     z0 = [0.,           # x position
           0.,           # y position
-          0.1,          # theta angle
+          0.05,          # theta angle
           np.pi/2.,   # phi angle
           0.,           # x_dot velocity
           0.,           # y_dot velocity
